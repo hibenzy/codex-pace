@@ -1,0 +1,16 @@
+{
+  "ordinaryUsageAllowed": false,
+  "rateLimits": {
+    "limitId": "codex",
+    "normalModelSlug": "example-model",
+    "primary": {
+      "usedPercent": 100
+    },
+    "credits": {
+      "hasCredits": true,
+      "unlimited": false
+    },
+    "unknownSnapshotField": "ignored"
+  },
+  "unrelatedAccountData": "ignored"
+}
