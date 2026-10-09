@@ -1,11 +1,11 @@
 # BASE-VERIFIED acceptance record
 
-**Status: MANUAL ACCEPTANCE REPORTED PASS; BASE-VERIFIED NOT YET RECORDED.** The user reported that the new build no longer flashes a console and that the other listed functions work normally. The exact accepted source still needs a baseline commit/tag identifier; the working tree is dirty. Do not begin PET-01 until the source baseline is identified and all required evidence is recorded.
+**Status: BASE-VERIFIED for the Windows 10 x64 candidate.** Exact source baseline: commit `4af61fcf55e5cbea76d1389a5a88dcef834eca21`. The manual desktop checklist below is user-reported acceptance; this environment did not independently replay native tray, sleep/resume, or notification interactions. Windows 11 installer/runtime acceptance remains unverified and is recorded as a release limitation.
 
 ## Candidate baseline
 
-- Current repository HEAD: `a8bcf575f4a4d32af065bd66fe9920008dbfd4f8`.
-- The worktree contains uncommitted project changes, so this HEAD is a reference point, not an exact commit of the current candidate build. No commit or tag was created for this record.
+- Source baseline commit: `4af61fcf55e5cbea76d1389a5a88dcef834eca21` (`Complete Windows desktop reliability baseline`). The release executable and installer were built from this source tree; the following verification-record edit changes documentation only.
+- The two untracked `chatgpt2codex*.txt` files are private user files and were excluded from the baseline commit. No credentials or account response data were committed.
 - OS observed in this environment: Windows 10 Enterprise LTSC, version 10.0.19044, build 19044.
 - Codex PATH executable: `codex-cli 0.142.5`; its authenticated `pace-probe` App Server read passed during this cycle. Probe output was discarded and no quota values were saved.
 - Desktop-bundled Codex `0.160.0` was verified in a previous cycle; it was not re-tested during this acceptance cycle.
@@ -24,6 +24,8 @@
 - Current release executable: `target/release/codex-pace-desktop.exe`, 12,277,760 bytes, SHA-256 `A92ED12BCAE40E6F9FB8B4E97535C254BC55A39DA9A5D509F24E81AD338B37A1`.
 - Current installer: `target/release/bundle/nsis/Codex Pace_0.1.0_x64-setup.exe`, 3,044,622 bytes, SHA-256 `F58D36474CD85731EC3DFB5B52732FED3D69FF53B837E51D5A71C1F6B4C0C421`.
 - The current Windows-only CI workflow passed local `actionlint` 1.7.12 validation; its remote GitHub Actions run was not triggered from this dirty worktree.
+- Fault/boundary coverage for Phase 19 includes a missing executable, unauthenticated RPC, unavailable/early-exit App Server, malformed JSON, bucket appearance/disappearance, changed reset anchors, system-clock rollback, and 100% usage. Network recovery, App Server exit/recovery, sleep/resume, shutdown, and notifications are user-reported manual checks below.
+- Pace calculations use Unix epoch seconds and do not convert to local time. The only frontend local-time conversion is the “Updated” label. A system timezone/DST switch was not performed; it does not change the epoch-based elapsed-time calculation. Windows wall-clock rollback is covered by a deterministic injected-time test.
 - The Windows console-flash fix also suppresses the `where.exe codex` executable lookup, which runs on each CodexLocator lookup/refresh. The user installed this candidate and reported that startup and refresh no longer flash and that the remaining listed manual checks work normally.
 
 ## Required manual Windows acceptance
@@ -39,4 +41,11 @@
 | Clean shutdown and verify child processes stop | PASS (user reported) | Covered by “其余功能正常” in response to the full acceptance checklist. |
 | Deliver notifications from the installed app | PASS (user reported) | Covered by “其余功能正常” in response to the full acceptance checklist. |
 
-Do not mark this record BASE-VERIFIED until all required checks pass, their results are recorded, and a commit/tag identifies the verified source. No quota values, account identifiers, raw protocol responses, or credentials belong in this file.
+## Platform limits
+
+- Windows 10 Enterprise LTSC 10.0.19044 is the only Windows version locally observed in this run. The user-reported installed-app acceptance applies to that installation; Windows 11 has not been tested.
+- The NSIS installer was built but not installed/uninstalled in this verification pass. Installer/uninstaller behavior and Windows 11 compatibility remain unverified.
+- Phase 19's automated scenarios and user-reported runtime scenarios are recorded above. A real system timezone/DST transition was not simulated; epoch-based pace calculations are independent of local timezone.
+- The installer is unsigned. No remote CI run was performed.
+
+No quota values, account identifiers, raw protocol responses, or credentials belong in this file.
