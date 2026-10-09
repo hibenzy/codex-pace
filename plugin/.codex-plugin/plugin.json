@@ -1,0 +1,7 @@
+{
+  "name": "codex-pace",
+  "version": "0.1.0",
+  "description": "Read current Codex quota pace and local history through read-only tools.",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json"
+}

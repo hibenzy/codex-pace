@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "codex-pace": {
+      "command": "codex-pace-mcp",
+      "args": []
+    }
+  }
+}

@@ -541,6 +541,8 @@ AnchorUncertain
 
 Do not present pace delta as authoritative.
 
+When duration and reset time are valid, continue to show the elapsed-time fraction (`now - (resets_at - duration)`) even when the reset anchor is uncertain or the sample is stale. Suppress the pace comparison, ratios, projection, and classification that depend on trustworthy quota timing; do not hide the independently computed time progress.
+
 ---
 
 # 16. Reset detection

@@ -1,5 +1,8 @@
 use codex_app_server::{CodexAppServerClient, CodexLocator};
-use pace_core::{analyze_window, format_duration, PaceClassification, PaceConfig, QuotaSnapshot};
+use pace_core::{
+    analyze_snapshot, format_duration, PaceClassification, PaceConfig, QuotaEvent, QuotaSnapshot,
+};
+use pace_storage::SnapshotStore;
 use serde::Serialize;
 use std::error::Error;
 
@@ -12,6 +15,7 @@ struct StatusDocument {
     captured_at: i64,
     ordinary_usage_allowed: Option<bool>,
     windows: Vec<StatusWindow>,
+    events: Vec<QuotaEvent>,
 }
 
 #[derive(Serialize)]
@@ -67,6 +71,14 @@ async fn status(json_output: bool) -> Result<(), Box<dyn Error>> {
         for window in &document.windows {
             print_window(window);
         }
+        for event in &document.events {
+            println!(
+                "Event: {:?} ({}/{})",
+                event.kind,
+                event.window_key.limit_id,
+                event.window_key.slot.as_str()
+            );
+        }
     }
     shutdown?;
     Ok(())
@@ -78,6 +90,7 @@ fn build_status(
     source: codex_app_server::RateLimitSource,
     now: i64,
 ) -> StatusDocument {
+    let analyzed = analyze_snapshot(snapshot, &[], now, PaceConfig::default());
     StatusDocument {
         schema_version: 1,
         codex_version: version.to_owned(),
@@ -87,15 +100,17 @@ fn build_status(
         windows: snapshot
             .windows
             .iter()
-            .map(|window| StatusWindow {
+            .zip(analyzed.windows)
+            .map(|(window, pace)| StatusWindow {
                 key: window.key.clone(),
                 limit_name: window.limit_name.clone(),
                 used_percent: window.used_percent,
                 duration_minutes: window.duration_minutes,
                 resets_at: window.resets_at,
-                analysis: analyze_window(window, now, PaceConfig::default()),
+                analysis: pace.analysis,
             })
             .collect(),
+        events: analyzed.events,
     }
 }
 
@@ -105,19 +120,11 @@ fn print_window(window: &StatusWindow) {
     let analysis = &window.analysis;
     println!("\n{name} / {slot}");
     println!("  Usage: {:.1}%", window.used_percent);
+    println!("  Data quality: {:?}", analysis.quality);
     if let Some(elapsed) = analysis.elapsed_fraction {
         println!("  Time: {:.1}%", elapsed * 100.0);
-        println!(
-            "  Pace delta: {:+.1}pp",
-            analysis.pace_delta_pp.unwrap_or_default()
-        );
-        println!(
-            "  Pace ratio: {}",
-            analysis
-                .pace_ratio
-                .map(|value| format!("{value:.2}×"))
-                .unwrap_or_else(|| "unavailable (window just started)".into())
-        );
+        println!("  Pace delta: {}", pace_delta_text(analysis));
+        println!("  Pace ratio: {}", pace_ratio_text(analysis));
         println!(
             "  Sustainable remaining pace: {}",
             analysis
@@ -141,10 +148,40 @@ fn print_window(window: &StatusWindow) {
         };
         println!("  Classification: {label}");
     } else {
-        println!("  Pace: unavailable ({:?})", analysis.unavailable_reason);
+        println!("  Pace: unavailable ({})", unavailable_detail(analysis));
     }
     if let Some(seconds) = analysis.remaining_duration_seconds {
         println!("  Reset in: {}", format_duration(seconds));
+    }
+}
+
+fn pace_delta_text(analysis: &pace_core::PaceAnalysis) -> String {
+    match analysis.pace_delta_pp {
+        Some(delta) => format!("{delta:+.1}pp"),
+        None => format!("unavailable ({})", unavailable_detail(analysis)),
+    }
+}
+
+fn pace_ratio_text(analysis: &pace_core::PaceAnalysis) -> String {
+    if let Some(ratio) = analysis.pace_ratio {
+        return format!("{ratio:.2}×");
+    }
+    if analysis.quality == pace_core::DataQuality::Reliable
+        && analysis.unavailable_reason.is_none()
+        && analysis
+            .elapsed_fraction
+            .is_some_and(|elapsed| elapsed < PaceConfig::default().min_elapsed_for_ratio)
+    {
+        "unavailable (window just started)".into()
+    } else {
+        format!("unavailable ({})", unavailable_detail(analysis))
+    }
+}
+
+fn unavailable_detail(analysis: &pace_core::PaceAnalysis) -> String {
+    match &analysis.unavailable_reason {
+        Some(reason) => format!("{reason:?}"),
+        None => format!("{:?}", analysis.quality),
     }
 }
 
@@ -178,49 +215,59 @@ async fn doctor() -> Result<(), Box<dyn Error>> {
             return Err(error.into());
         }
     }
-    match sqlite_writable_check() {
-        Some(true) => println!("SQLite writable: PASS (temporary database create/write/read succeeded)"),
-        Some(false) => {
-            println!("SQLite writable: FAIL (temporary database check failed)");
-            return Err("SQLite temporary write check failed".into());
-        }
-        None => println!("SQLite writable: NOT VERIFIED (sqlite3 executable not found; Phase 7 storage is not implemented)"),
-    }
+    sqlite_writable_check()?;
+    println!("SQLite writable: PASS (temporary database create/write/read succeeded)");
     println!("Background refresh: NOT IMPLEMENTED (CLI commands perform one live read)");
     Ok(())
 }
 
-fn sqlite_writable_check() -> Option<bool> {
-    let executable = std::env::var_os("CODEX_PACE_SQLITE3")
-        .map(std::path::PathBuf::from)
-        .or_else(|| {
-            std::env::split_paths(&std::env::var_os("PATH")?)
-                .map(|dir| {
-                    #[cfg(windows)]
-                    let path = dir.join("sqlite3.exe");
-                    #[cfg(not(windows))]
-                    let path = dir.join("sqlite3");
-                    path
-                })
-                .find(|path| path.is_file())
-        })?;
+fn sqlite_writable_check() -> Result<(), Box<dyn Error>> {
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .ok()?
+        .map_err(|error| format!("system clock is before Unix epoch: {error}"))?
         .as_nanos();
     let filename = format!("codex-pace-doctor-{}-{nonce}.db", std::process::id());
     let path = std::env::temp_dir().join(filename);
-    let result = std::process::Command::new(executable).arg("-batch").arg(&path)
-        .arg("CREATE TABLE doctor_check(value INTEGER); INSERT INTO doctor_check VALUES(1); SELECT value FROM doctor_check;")
-        .output().ok().is_some_and(|output| output.status.success() && String::from_utf8_lossy(&output.stdout).trim() == "1");
-    let _ = std::fs::remove_file(path);
-    Some(result)
+    let check = (|| -> Result<bool, Box<dyn Error>> {
+        let mut store = SnapshotStore::open(&path)?;
+        let snapshot = QuotaSnapshot {
+            captured_at: 1,
+            ordinary_usage_allowed: None,
+            windows: vec![pace_core::QuotaWindow {
+                key: pace_core::QuotaWindowKey {
+                    limit_id: "doctor-check".into(),
+                    slot: pace_core::WindowSlot::Primary,
+                },
+                limit_name: None,
+                normal_model_slug: None,
+                used_percent: 0.0,
+                duration_minutes: None,
+                resets_at: None,
+            }],
+        };
+        store.insert_snapshot(&snapshot, None)?;
+        let history = store.history(None, 1)?;
+        Ok(history.len() == 1 && history[0].captured_at == snapshot.captured_at)
+    })();
+    let cleanup = match std::fs::remove_file(&path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    };
+    match (check, cleanup) {
+        (Ok(true), Ok(())) => Ok(()),
+        (Ok(false), Ok(())) => Err("temporary SQLite write/read returned unexpected data".into()),
+        (Err(error), Ok(())) => Err(error),
+        (_, Err(error)) => {
+            Err(format!("could not remove temporary SQLite database: {error}").into())
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pace_core::{QuotaWindow, QuotaWindowKey, WindowSlot};
+    use pace_core::{PaceAnalysis, QuotaWindow, QuotaWindowKey, WindowSlot};
 
     #[test]
     fn json_status_has_stable_shape_and_unavailable_is_null_not_zero() {
@@ -249,5 +296,48 @@ mod tests {
         let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed["schemaVersion"], 1);
         assert!(parsed["windows"][0]["analysis"]["paceDeltaPp"].is_null());
+        assert_eq!(
+            parsed["windows"][0]["analysis"]["quality"],
+            "MISSING_DURATION"
+        );
+        assert_eq!(parsed["events"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn doctor_sqlite_check_uses_the_bundled_storage_and_cleans_up() {
+        assert!(sqlite_writable_check().is_ok());
+    }
+
+    #[test]
+    fn human_pace_delta_does_not_turn_unavailable_values_into_zero() {
+        let analysis = PaceAnalysis {
+            usage_fraction: Some(0.5),
+            elapsed_fraction: Some(0.4),
+            remaining_duration_seconds: Some(60),
+            pace_delta_pp: None,
+            pace_ratio: None,
+            sustainable_remaining_ratio: None,
+            projected_total_percent: None,
+            classification: PaceClassification::Unavailable,
+            unavailable_reason: None,
+            quality: pace_core::DataQuality::Stale,
+        };
+        assert_eq!(pace_delta_text(&analysis), "unavailable (Stale)");
+        assert_eq!(pace_ratio_text(&analysis), "unavailable (Stale)");
+        assert_eq!(
+            pace_ratio_text(&PaceAnalysis {
+                quality: pace_core::DataQuality::Reliable,
+                elapsed_fraction: Some(0.01),
+                ..analysis.clone()
+            }),
+            "unavailable (window just started)"
+        );
+        assert_eq!(
+            pace_delta_text(&PaceAnalysis {
+                pace_delta_pp: Some(-2.26),
+                ..analysis
+            }),
+            "-2.3pp"
+        );
     }
 }

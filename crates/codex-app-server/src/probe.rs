@@ -14,6 +14,8 @@ use tokio::time::timeout;
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
 const RPC_TIMEOUT: Duration = Duration::from_secs(30);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(3);
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Sanitized result printed by `pace-probe`.
 #[derive(Debug, Serialize)]
@@ -425,6 +427,7 @@ impl CodexCommand {
             command
                 .as_std_mut()
                 .raw_arg(windows_script_command(&self.path, arguments));
+            command.as_std_mut().creation_flags(CREATE_NO_WINDOW);
             return command;
         }
 
@@ -434,6 +437,8 @@ impl CodexCommand {
                 .iter()
                 .map(|argument| OsString::from(argument.as_str())),
         );
+        #[cfg(windows)]
+        command.as_std_mut().creation_flags(CREATE_NO_WINDOW);
         command
     }
 }
@@ -441,10 +446,9 @@ impl CodexCommand {
 fn locate_codex() -> Option<CodexCommand> {
     #[cfg(windows)]
     {
-        if let Ok(output) = std::process::Command::new("where.exe")
-            .arg("codex")
-            .output()
-        {
+        let mut lookup = std::process::Command::new("where.exe");
+        lookup.creation_flags(CREATE_NO_WINDOW);
+        if let Ok(output) = lookup.arg("codex").output() {
             if output.status.success() {
                 for candidate in String::from_utf8_lossy(&output.stdout).lines() {
                     let candidate = PathBuf::from(candidate.trim());
@@ -532,6 +536,159 @@ mod tests {
         ProbeError,
     };
     use serde_json::json;
+
+    #[cfg(windows)]
+    #[test]
+    fn reports_current_console_window_for_spawn_test() {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetConsoleWindow() -> *mut std::ffi::c_void;
+        }
+
+        let handle = unsafe { GetConsoleWindow() } as usize;
+        println!("console-window={handle}");
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn windows_executable_and_script_children_have_no_console_window() {
+        use super::CodexCommand;
+
+        let executable = std::env::current_exe().unwrap();
+        let codex = CodexCommand {
+            path: executable.clone(),
+        };
+        let args = [
+            "--exact",
+            "probe::tests::reports_current_console_window_for_spawn_test",
+            "--nocapture",
+        ];
+        let mut command = codex.command(&args);
+        let output = command.output().await.unwrap();
+        assert!(output.status.success());
+        assert!(String::from_utf8_lossy(&output.stdout).contains("console-window=0"));
+
+        let directory =
+            std::env::temp_dir().join(format!("pace-no-console-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let child_executable = directory.join("probe-child.exe");
+        let script = directory.join("probe-child.cmd");
+        std::fs::copy(executable, &child_executable).unwrap();
+        std::fs::write(
+            &script,
+            "@echo off\r\n\"%~dp0probe-child.exe\" --exact probe::tests::reports_current_console_window_for_spawn_test --nocapture\r\n",
+        )
+        .unwrap();
+        let mut command = CodexCommand {
+            path: script.clone(),
+        }
+        .command(&[]);
+        let output = command.output().await.unwrap();
+        assert!(output.status.success());
+        assert!(String::from_utf8_lossy(&output.stdout).contains("console-window=0"));
+        std::fs::remove_file(script).unwrap();
+        std::fs::remove_file(child_executable).unwrap();
+        std::fs::remove_dir(directory).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn windows_fake_app_server_covers_success_auth_json_and_early_exit() {
+        use super::{CodexAppServerClient, CodexLocator, RateLimitSource};
+
+        let directory = std::env::temp_dir().join(format!(
+            "pace-fake-app-server-{}-{}",
+            std::process::id(),
+            super::now_epoch()
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+
+        for mode in ["ready", "auth", "malformed", "crash", "crash-after-init"] {
+            let command = directory.join(format!("codex-{mode}.cmd"));
+            let script = directory.join(format!("codex-{mode}.ps1"));
+            let command_body = "@echo off\r\npwsh.exe -NoLogo -NoProfile -NonInteractive -File \"%~dp0codex-MODE.ps1\" %*\r\n"
+                .replace("MODE", mode);
+            std::fs::write(&command, command_body).unwrap();
+            let script_body = r#"
+param([Parameter(ValueFromRemainingArguments = $true)][string[]] $CodexArgs)
+$mode = 'MODE'
+if ($CodexArgs.Count -eq 1 -and $CodexArgs[0] -eq '--version') {
+    [Console]::Out.WriteLine('codex-cli 0.0.0-test')
+    exit 0
+}
+if ($CodexArgs.Count -gt 1 -and $CodexArgs[1] -eq '--help') {
+    [Console]::Out.WriteLine('Usage: codex app-server [OPTIONS] --stdio')
+    exit 0
+}
+function Send-JsonLine($message) {
+    $encoded = $message | ConvertTo-Json -Compress -Depth 12
+    [Console]::Out.WriteLine($encoded)
+}
+while ($null -ne ($line = [Console]::In.ReadLine())) {
+    $request = $line | ConvertFrom-Json
+    if ($request.method -eq 'initialize') {
+        if ($mode -eq 'crash') { exit 0 }
+        if ($mode -eq 'malformed') {
+            [Console]::Out.WriteLine('{invalid-json')
+            exit 0
+        }
+        Send-JsonLine @{ id = $request.id; result = @{} }
+    } elseif ($request.method -eq 'initialized' -and $mode -eq 'crash-after-init') {
+        exit 0
+    } elseif ($request.method -eq 'account/rateLimits/read') {
+        if ($mode -eq 'auth') {
+            Send-JsonLine @{ id = $request.id; error = @{ code = -32001; message = 'Not authenticated' } }
+        } else {
+            $window = @{ usedPercent = 37.0; windowDurationMins = 60; resetsAt = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 3600 }
+            $result = @{ rateLimitsByLimitId = @{ test = @{ primary = $window } } }
+            Send-JsonLine @{ id = $request.id; result = $result }
+        }
+    }
+}
+"#
+            .replace("MODE", mode);
+            std::fs::write(&script, script_body).unwrap();
+
+            let connected = CodexAppServerClient::connect(CodexLocator::at(&command)).await;
+            match mode {
+                "ready" => {
+                    let mut client = connected.expect("fake App Server initializes");
+                    assert_eq!(client.version, "codex-cli 0.0.0-test");
+                    assert_eq!(client.command, ["codex", "app-server", "--stdio"]);
+                    let data = client.read_rate_limits().await.unwrap();
+                    assert_eq!(data.source, RateLimitSource::ByLimitId);
+                    assert_eq!(data.snapshot.windows.len(), 1);
+                    assert_eq!(data.snapshot.windows[0].used_percent, 37.0);
+                    client.shutdown().await.unwrap();
+                }
+                "auth" => {
+                    let mut client = connected.expect("fake App Server initializes");
+                    assert!(matches!(
+                        client.read_rate_limits().await,
+                        Err(ProbeError::NotAuthenticated)
+                    ));
+                    client.shutdown().await.unwrap();
+                }
+                "malformed" | "crash" => assert!(matches!(
+                    connected,
+                    Err(ProbeError::ProtocolFailure("initialize"))
+                )),
+                "crash-after-init" => {
+                    let mut client = connected.expect("initialization response arrives");
+                    assert!(matches!(
+                        client.read_rate_limits().await,
+                        Err(ProbeError::ProtocolFailure(_))
+                    ));
+                    client.shutdown().await.unwrap();
+                }
+                _ => unreachable!(),
+            }
+            std::fs::remove_file(command).unwrap();
+            std::fs::remove_file(script).unwrap();
+        }
+
+        std::fs::remove_dir(directory).unwrap();
+    }
 
     #[test]
     fn selects_explicit_stdio_switch_when_advertised() {

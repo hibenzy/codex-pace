@@ -379,7 +379,7 @@ When repeated zero-usage samples have a reset time that moves forward approximat
 AnchorUncertain
 ```
 
-and suppress authoritative pace metrics.
+and suppress authoritative pace metrics. Keep elapsed-time progress visible when duration and reset time are valid; its formula is independent of quota usage and should not be cleared by the quality suppression.
 
 ---
 
@@ -1095,4 +1095,89 @@ The first implementation milestone remains exactly Phase 0 → Phase 1 → Phase
 
 Validation in this cycle: Rust formatting, Clippy with warnings denied, workspace check, and workspace tests passed; TypeScript typecheck and ESLint passed. The currently authenticated account was read successfully through both Codex CLI 0.142.5 from PATH and desktop Codex 0.160.0 by explicit executable path. Both produced valid CLI JSON from `rateLimitsByLimitId`; one `codex` limit with `primary` and `secondary` windows at observed durations 300 and 10080 minutes was returned. These values describe this observed account response only. Sanitized fixtures separately cover multiple limit IDs, arbitrary slots/durations, optional omissions, new/legacy precedence, and unknown fields.
 
-`status` and `refresh` each perform one live App Server read and do not use caching, background monitoring, or history storage. `doctor` performs a temporary SQLite write/read check only when the `sqlite3` executable is available. Persistent history remains Phase 7. Phase 5 remains unimplemented, including cross-snapshot anchor/reset/staleness detection. Dashboard, Tray, scheduled refresh, and all pet tasks remain future work. This CLI milestone does not satisfy MVP section 24 or BASE-VERIFIED section 27, and does not authorize PET-01.
+At the time of this 2026-10-05 record, `status` and `refresh` each performed one live App Server read and did not use caching, background monitoring, or history storage. `doctor` performed a temporary SQLite write/read check only when the `sqlite3` executable was available. Persistent history remains Phase 7. Phase 5 was not yet implemented then. Dashboard, Tray, scheduled refresh, and all pet tasks remain future work. This CLI milestone does not satisfy MVP section 24 or BASE-VERIFIED section 27, and does not authorize PET-01.
+
+# 35. Implementation progress — 2026-10-08
+
+Phase 5 is implemented in `pace-core` as deterministic analysis over a current snapshot, caller-supplied earlier snapshots, injected current time, and configurable thresholds. It emits quality states and sanitized events for bucket changes, duration changes, reset-anchor changes, probable resets, and stale observations. Repeated sliding anchors require three observations and suppress pace-derived metrics; invalid inputs retain explicit unavailable reasons and do not turn unknown values into zero. Fixture-style unit tests cover these cases and formula boundaries.
+
+The Phase 6 CLI includes current analysis quality and events in its JSON/human output. At that point the CLI supplied no earlier snapshots; cross-snapshot detection was available to library callers but was not active between CLI invocations. Phase 7 was still pending. This work did not satisfy BASE-VERIFIED or authorize pet implementation.
+
+Verification on 2026-10-08: `cargo fmt --all`, offline workspace Clippy with `-D warnings`, `cargo check --workspace --offline`, `cargo test --workspace --offline` (24 tests passed), UI TypeScript typecheck, and UI ESLint all passed. A fresh authenticated PATH CLI run returned valid schema-version-1 JSON from `codex-cli 0.142.5`, source `byLimitId`, two quota windows, both `RELIABLE`, and no events. The values themselves were not copied into documentation. Desktop Codex 0.160.0 was not re-run for this Phase 5-only change; its prior Phase 6 verification remains the last evidence for that executable.
+
+# 36. Implementation progress — 2026-10-09
+
+Phase 7 is implemented in `pace-storage`: versioned schema migration, transactional sanitized snapshot writes, idempotent `(captured_at, limit_id, window_slot)` upserts, paged-by-snapshot history reads, and configurable retention with a 90-day default. The store persists quota fields and data quality only; it does not persist account identity, ordinary-usage permission, model slug, credentials, or raw protocol responses. The desktop refresh service now writes and reads this store; the CLI remains stateless.
+
+Phase 7 tests cover migration and reopen persistence, duplicate writes, multiple windows under one snapshot query limit, retention cleanup, optional fields, and input/timestamp validation. Phase 8 Tauri 2/React desktop shell, live status commands, history-backed quality analysis, and shared-scale usage/time cards are implemented. Phase 9 adds the Windows tray menu, periodic refresh, close-to-tray behavior, refresh coalescing, pause/resume, tooltip summary, and quit. A real desktop process connected to the authenticated App Server and wrote local SQLite history. Rust status mapping has a test proving its values come directly from `pace-core`.
+
+Phase 9 manual interaction acceptance is not yet recorded: this environment did not provide native window/tray automation, so close-to-tray, tray click/menu interaction, and extended hidden-window operation have not been manually exercised. The running development build and SQLite sample insertion are evidence of startup and polling only. BASE-VERIFIED remains unmet.
+
+# 37. Implementation progress — 2026-10-09 continuation
+
+Phase 11 settings are now persisted under the desktop app-data directory and drive refresh scheduling, startup behavior, local history retention, and core classification thresholds. Settings validation rejects unsupported ranges; changes to the refresh interval take effect without restarting the monitor. Phase 12 adds optional desktop notifications for transitions into FAST, newly observed confirmed reset events, and the first quota-data failure. Notifications default off, suppress bootstrap replay, de-duplicate events, and apply a 15-minute per-event/window cooldown. Notification state remains in memory and no notification content contains quota/account response data.
+
+Phase 13 adds per-window SQLite history charts. The backend supplies historical elapsed progress from `pace-core` and reads stored quality; uncertain/unreliable rows keep their usage visible but do not produce an ideal-pace point. The UI only maps supplied points to SVG coordinates. Phase 14 surfaces the core's sustainable remaining rate, linear projected use, classification, and explanatory text without reproducing numeric classification thresholds in TypeScript.
+
+Phase 16 adds the `codex-pace-mcp` stdio server with three read-only tools (`get_codex_pace`, `get_codex_windows`, `get_codex_pace_history`). It uses the shared App Server adapter and pace-core calculations. The official `rmcp` Rust SDK served both the 2025-11-25 initialize lifecycle and 2026-07-28 discovery lifecycle in local protocol smoke checks. A live current-pace call to the authenticated account returned successfully; output was summarized in memory and no account quota values were recorded. Phase 15/17 package files include a local plugin manifest/configuration and the `codex-pace` skill. Plugin marketplace activation and host-level installed-plugin testing remain unverified; MCP direct stdio testing is separate evidence.
+
+Phase 18 now builds a Windows x64 NSIS installer and release executable. `tauri build --bundles nsis` completed successfully, and the release executable started, connected to the current Codex account, and created/updated sanitized local SQLite history. The installer itself was not run, so installed-app toast behavior, uninstall behavior, and Windows 10/11 compatibility remain unverified. The package was unsigned.
+
+Verification on this continuation: `cargo fmt --all`, `cargo check --workspace`, `cargo test --workspace` (31 tests passed), `cargo clippy --workspace --all-targets -- -D warnings`, UI typecheck, ESLint, Vite production build, release executable startup, NSIS bundle build, plugin JSON parsing, and both MCP lifecycle smoke checks. One earlier workspace check caught a non-Send SQLite guard held across an async settings update; the guard was scoped and the full check/test/lint run then passed.
+
+BASE-VERIFIED is still not recorded. Required manual checks remain: tray menu/click and close-to-tray while monitoring, single scheduler behavior during pause/resume, offline/reconnect, App Server exit, sleep/resume, clean shutdown, and notification delivery from an installed app. Windows 10 has not been tested. Phase 19 is therefore only partly verified, and Phase 20 cross-platform builds/tests have not started because the Windows base has not yet passed its stability gate. PET-01 through PET-05 remain blocked by the explicit BASE-VERIFIED prerequisite; no pet code or assets were added. The development plan is not complete.
+
+The desktop now also reports background refresh failures to the dashboard and tray, while retaining the last successful status with an explicit warning that it may be stale. A successful refresh clears the warning. This UI event path passed the final Rust and frontend checks; OS notification delivery and manual tray interaction still require the acceptance steps above.
+
+# 38. Reliability follow-up — 2026-10-09
+
+A reliability review found that SQLite history read/write failures previously caused the desktop refresh to discard an otherwise successful live App Server response. Refresh now analyzes the current snapshot without historical context when history cannot be read, logs snapshot write failures, and still publishes the live quota status. Periodic refresh now applies capped exponential retry delays after consecutive failures, resets the delay after success or an interval setting change, and uses the configured interval while paused. A unit test covers retry growth and the supported upper bound.
+
+The CLI doctor now validates SQLite with the bundled `pace-storage` crate through a temporary database instead of requiring a separate `sqlite3` executable; its test confirms create/write/read and cleanup. Current-cycle Rust format/check/test/Clippy checks pass with 33 workspace tests. The authenticated release CLI was run against PATH `codex-cli 0.142.5` and the desktop-bundled `codex-cli 0.160.0`; each returned valid schema-version-1 JSON with two windows. No quota values were printed or recorded. After the reliability changes, the release desktop executable rebuilt and remained active during a startup smoke check, and the x64 NSIS installer rebuilt successfully. These checks do not replace the required native Windows manual scenarios: Phase 19 remains incomplete, Phase 20 remains gated on Windows stability, and BASE-VERIFIED and all PET prerequisites remain unmet.
+
+# 39. User-run CLI acceptance — 2026-10-09
+
+The user ran the release CLI against authenticated PATH Codex 0.142.5 and confirmed `status`, `status --json`, `refresh`, and `doctor` completed successfully. The observed launch method was `codex app-server --stdio`; JSON used schema version 1 and source `byLimitId`, with two dynamically returned windows. The optional `ordinaryUsageAllowed` field was absent, and doctor reported account availability as not verified rather than inferring a blocked or exhausted account. Raw quota percentages and reset timestamps are not recorded. Desktop tray/lifecycle manual acceptance remains outstanding, so BASE-VERIFIED is not met and Phase 19 remains incomplete.
+
+
+# 40. Desktop display localization — 2026-10-09
+
+The desktop Dashboard, Settings, tray menu/tooltips, notifications, status labels, and user-facing error summaries now support Simplified Chinese and English. New settings and legacy settings files without a language field use Simplified Chinese by default; the selected language is persisted with the existing settings. The Settings selector changes the language and saves it without restarting the app. Technical error details remain available for diagnosis. CLI human-readable output remains English, and the JSON schema, protocol data, quota values, and classification enums are unchanged.
+
+Verification for this change: formatting, all workspace tests (34 passed), workspace check, Clippy with warnings denied, UI TypeScript typecheck, ESLint, Vite production build, and Windows x64 NSIS bundle build passed. Manual interaction with the native language selector, tray, and delivered OS notifications has not been performed in this environment; Phase 19 remains incomplete, BASE-VERIFIED remains unmet, and Phase 20 and all pet tasks remain gated. The development plan is not complete.
+
+# 41. Time progress and Windows release startup — 2026-10-09
+
+The time-progress formula is `start = resetsAt - duration`, then `elapsed = clamp((now - start) / duration, 0, 1)`. A reliability suppression path previously cleared `elapsedFraction` together with pace metrics when data was stale, a reset anchor was uncertain, or the backend changed a bucket. It now retains valid elapsed-time progress while continuing to suppress the pace comparison, ratios, projection, and classification. Missing/invalid duration or reset time and invalid window boundaries still produce an unavailable result. Boundary tests cover elapsed progress retained under stale and uncertain quality states.
+
+The Windows release desktop executable now uses the GUI PE subsystem, preventing a console window from opening; debug builds retain their console behavior. Verification: workspace format, 34 Rust tests, workspace check, Clippy with warnings denied, NSIS release build, executable startup smoke, and PE subsystem inspection (value 2, Windows GUI). This does not complete Phase 19 manual desktop acceptance or BASE-VERIFIED; Phase 20 and pet work remain gated.
+
+# 42. Windows child-process console suppression — 2026-10-09
+
+The Tauri executable already used the Windows GUI subsystem, but each live refresh also launched Codex CLI commands (`--version`, `app-server --help`, and the stdio App Server) without `CREATE_NO_WINDOW`. On Windows this could flash a console for the short-lived child even though the desktop parent had no console. All direct executable and `.cmd`/`.bat` launch paths in the shared App Server adapter now set `CREATE_NO_WINDOW`, covering startup and subsequent refreshes while retaining piped protocol stdout and drained stderr. The separate user-invoked CLI remains a console application.
+
+The change requires a rebuilt desktop executable/installer. A Windows child-process test invokes both direct executable and `.cmd` launch paths, then checks from inside the child that `GetConsoleWindow()` returns zero; both pass. The user's installed desktop workflow still needs confirmation. Workspace format, 36 Rust tests, workspace check, Clippy with warnings denied, and the x64 NSIS build pass. The BASE-VERIFIED manual checklist remains incomplete; no PetState, assets, or pet runtime code has been added because PET-01 still requires recorded BASE-VERIFIED.
+
+# 43. Refresh console flash follow-up and BASE acceptance — 2026-10-09
+
+The user confirmed that the prior build still flashed a console on refresh. Re-inspection found a separate unhidden Windows child: `where.exe codex`, invoked by `CodexLocator` for every connection. It now uses `CREATE_NO_WINDOW` as do the Codex executable/script and App Server child paths. The prior EXE/`.cmd` child test passes; authenticated PATH `pace-probe` also completed a real App Server read with all probe output discarded. The x64 NSIS installer was rebuilt in the standard `target/release` directory. User confirmation that startup and refresh no longer flash is still pending.
+
+Created `docs/base-verification.md` to collect Windows environment/version details, automated evidence, and each manual acceptance result. Current OS is Windows 10 Enterprise LTSC build 19044. The required tray, scheduler, network/App Server recovery, sleep/resume, shutdown, and installed-notification checks remain pending. BASE-VERIFIED is not recorded and PET-01 implementation has not begun; the gate in section 27 remains active.
+
+# 44. User-reported Windows acceptance — 2026-10-09
+
+The user installed the latest NSIS candidate and reported that startup and refresh no longer flash a console; “the other functions work normally” was given in response to the full manual acceptance checklist, so the tray, single scheduler, offline/reconnect, App Server exit/recovery, sleep/resume, clean shutdown, and installed notification rows are recorded as user-reported PASS in `docs/base-verification.md`. This is user acceptance evidence, not an independently observed UI test.
+
+Automated and live evidence for the candidate is also recorded there. BASE-VERIFIED is still not declared because the exact accepted source needs a baseline commit/tag and the worktree contains uncommitted changes. PET-01 has not started pending that required source-baseline identifier.
+
+# 45. Phase 20 cross-platform build groundwork — 2026-10-09
+
+Initial groundwork briefly added multi-platform CI/package targets and generated ICNS/PNG assets. After the user deferred macOS/Linux, those CI and packaging changes were withdrawn; Phase 20 remains deferred. A local cross-target check of `pace-core` and `codex-app-server` had passed for Linux and macOS, but no desktop package or runtime behavior was claimed as verified. Windows remains the active platform scope.
+
+# 46. Windows reliability follow-up — 2026-10-09
+
+The CLI human-readable report no longer substitutes `0.0pp` when pace delta is unavailable. It now reports the analysis reason or quality; pace ratio only says “window just started” when the data is reliable and elapsed time is below its configured threshold. Windows fake-App-Server integration coverage exercises a successful initialize/read/shutdown lifecycle, unauthenticated RPC, malformed initialization JSON, exit before initialization, and exit immediately after initialization. A deterministic system-clock rollback test now confirms future snapshots are marked stale and suppress authoritative pace metrics; the 100% usage case also asserts FAST classification and projection. Verification passed: workspace format, Clippy with warnings denied, check, and 39 tests; UI typecheck/lint/build; local Windows-only `actionlint`; Windows x64 NSIS build; and live authenticated PATH probe and CLI JSON schema checks, with raw responses discarded. Windows CI now also builds the x64 NSIS installer. The user-reported installed-app checklist remains PASS. Timezone/DST are not used in the current epoch-seconds calculations or countdown display. BASE-VERIFIED still needs the exact source baseline identifier; Phase 19/Windows release verification and the development plan remain incomplete.
+
+# 47. Windows candidate rebuild — 2026-10-09
+
+Re-ran the full local Windows validation after the Windows-only CI packaging change: `cargo fmt --all -- --check`, Clippy with warnings denied, all 39 workspace tests, `cargo check --workspace`, UI typecheck/lint/build, and local `actionlint` all passed. Rebuilt the Windows x64 NSIS installer at `target/release/bundle/nsis/Codex Pace_0.1.0_x64-setup.exe` and re-ran the authenticated release CLI; `status --json` returned schema version 1 and two windows, with all quota values discarded. The exact executable and installer hashes are recorded in `docs/base-verification.md`. The installed app was not reinstalled or independently UI-tested in this pass, and no remote CI run occurred. Windows 10/11 compatibility therefore remains limited to Windows 10 local evidence, the user's reported installed-app acceptance, and local build/test evidence. Phase 19 and the development plan are not complete; BASE-VERIFIED still requires the exact accepted source commit/tag, and this worktree remains dirty. macOS/Linux remain deferred by user request; pet work remains gated and untouched.
