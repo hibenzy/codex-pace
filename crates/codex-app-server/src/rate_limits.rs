@@ -15,6 +15,27 @@ pub struct RateLimits {
     pub source: RateLimitSource,
     #[serde(flatten)]
     pub snapshot: QuotaSnapshot,
+    pub rate_limit_reset_credits: Option<RateLimitResetCreditsSummary>,
+}
+
+/// Sanitized reset-credit data. Opaque backend credit IDs are intentionally discarded.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RateLimitResetCreditsSummary {
+    pub available_count: Option<u64>,
+    pub credits: Option<Vec<RateLimitResetCredit>>,
+}
+
+/// Display-safe fields for one reset-credit detail row.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RateLimitResetCredit {
+    pub reset_type: Option<String>,
+    pub status: Option<String>,
+    pub granted_at: Option<i64>,
+    /// `None` means the upstream omitted the field; `Some(None)` means it does not expire.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<Option<i64>>,
 }
 
 pub fn parse_rate_limits_json(input: &str, captured_at: i64) -> Result<RateLimits, ParseError> {
@@ -50,6 +71,41 @@ pub fn parse_rate_limits(result: &Value, captured_at: i64) -> Result<RateLimits,
             captured_at,
             windows,
             ordinary_usage_allowed: object.get("ordinaryUsageAllowed").and_then(Value::as_bool),
+        },
+        rate_limit_reset_credits: object
+            .get("rateLimitResetCredits")
+            .and_then(parse_reset_credits),
+    })
+}
+
+fn parse_reset_credits(value: &Value) -> Option<RateLimitResetCreditsSummary> {
+    let summary = value.as_object()?;
+    Some(RateLimitResetCreditsSummary {
+        available_count: summary.get("availableCount").and_then(Value::as_u64),
+        credits: summary.get("credits").and_then(|value| {
+            value
+                .as_array()
+                .map(|credits| credits.iter().filter_map(parse_reset_credit).collect())
+        }),
+    })
+}
+
+fn parse_reset_credit(value: &Value) -> Option<RateLimitResetCredit> {
+    let credit = value.as_object()?;
+    Some(RateLimitResetCredit {
+        reset_type: credit
+            .get("resetType")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        status: credit
+            .get("status")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        granted_at: credit.get("grantedAt").and_then(Value::as_i64),
+        expires_at: match credit.get("expiresAt") {
+            Some(Value::Null) => Some(None),
+            Some(value) => value.as_i64().map(Some),
+            None => None,
         },
     })
 }
@@ -166,6 +222,86 @@ mod tests {
         assert_eq!(parsed.snapshot.windows.len(), 1);
         assert_eq!(parsed.snapshot.windows[0].duration_minutes, None);
         assert_eq!(parsed.snapshot.windows[0].resets_at, None);
+        assert_eq!(parsed.rate_limit_reset_credits, None);
+    }
+
+    #[test]
+    fn reset_credit_fixture_preserves_count_expiry_semantics_and_discards_ids() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../fixtures/rate-limits/reset-credits.json"
+        ))
+        .unwrap();
+        let parsed = parse_rate_limits(&fixture, 123).unwrap();
+        let summary = parsed.rate_limit_reset_credits.as_ref().unwrap();
+
+        assert_eq!(summary.available_count, Some(3));
+        let credits = summary.credits.as_ref().unwrap();
+        assert_eq!(credits.len(), 3);
+        assert_eq!(credits[0].expires_at, Some(Some(1_900_604_800)));
+        assert_eq!(credits[1].expires_at, Some(None));
+        assert_eq!(credits[2].expires_at, None);
+
+        let serialized = serde_json::to_value(parsed).unwrap();
+        let json = serialized.to_string();
+        assert!(!json.contains("synthetic-credit-id"));
+        assert!(serialized["rateLimitResetCredits"]["credits"][0]
+            .get("id")
+            .is_none());
+        assert_eq!(
+            serialized["rateLimitResetCredits"]["credits"][1]["expiresAt"],
+            Value::Null
+        );
+        assert!(serialized["rateLimitResetCredits"]["credits"][2]
+            .get("expiresAt")
+            .is_none());
+    }
+
+    #[test]
+    fn reset_credit_count_and_details_remain_independently_optional() {
+        let parsed = parse_rate_limits(
+            &serde_json::json!({
+                "rateLimitsByLimitId": {"codex": {"primary": {"usedPercent": 1}}},
+                "rateLimitResetCredits": {"credits": null, "futureField": true}
+            }),
+            0,
+        )
+        .unwrap();
+        let summary = parsed.rate_limit_reset_credits.unwrap();
+        assert_eq!(summary.available_count, None);
+        assert_eq!(summary.credits, None);
+
+        let parsed = parse_rate_limits(
+            &serde_json::json!({
+                "rateLimitsByLimitId": {"codex": {"primary": {"usedPercent": 1}}},
+                "rateLimitResetCredits": {"availableCount": 0, "credits": []}
+            }),
+            0,
+        )
+        .unwrap();
+        let summary = parsed.rate_limit_reset_credits.unwrap();
+        assert_eq!(summary.available_count, Some(0));
+        assert_eq!(summary.credits, Some(Vec::new()));
+    }
+
+    #[test]
+    fn reset_credit_expiry_survives_missing_optional_display_fields() {
+        let parsed = parse_rate_limits(
+            &serde_json::json!({
+                "rateLimitsByLimitId": {"codex": {"primary": {"usedPercent": 1}}},
+                "rateLimitResetCredits": {
+                    "availableCount": 1,
+                    "credits": [{"expiresAt": 1_900_604_800}]
+                }
+            }),
+            0,
+        )
+        .unwrap();
+        let summary = parsed.rate_limit_reset_credits.unwrap();
+        let credits = summary.credits.unwrap();
+        let credit = &credits[0];
+        assert_eq!(credit.reset_type, None);
+        assert_eq!(credit.status, None);
+        assert_eq!(credit.expires_at, Some(Some(1_900_604_800)));
     }
 
     #[test]

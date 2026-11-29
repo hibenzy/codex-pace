@@ -757,3 +757,7 @@ Interactions may open the dashboard/settings, request a refresh through the exis
 Verify semantic mapping, quality precedence, reset-event deduplication, snapshot ordering, reconnect behavior, window recovery, and failure isolation. Prove that identical core output gives consistent Dashboard, Tray, CLI, and Pet text values.
 
 ARCHITECTURE.md owns the detailed presentation contract and state machine. DEVELOPMENT_PLAN.md owns BASE-VERIFIED and PET-01 through PET-05. Keep the state names and gate identical across all three documents.
+
+## 31. Version every delivered update
+
+Every update packaged or delivered for this project must receive a new semantic version so the running application can be identified. Increment the patch version by default; use a minor or major increment when the scope warrants it. Keep the Rust workspace, Cargo lockfile, Tauri config, frontend package and lockfile, About display, and current artifact/document references synchronized. Preserve historical verification records and artifact names as historical evidence.

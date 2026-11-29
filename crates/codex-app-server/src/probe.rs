@@ -27,6 +27,7 @@ pub struct ProbeResult {
     pub captured_at: i64,
     pub windows: Vec<pace_core::QuotaWindow>,
     pub ordinary_usage_allowed: Option<bool>,
+    pub rate_limit_reset_credits: Option<crate::rate_limits::RateLimitResetCreditsSummary>,
 }
 
 /// A failure reported without echoing raw App Server output.
@@ -89,6 +90,7 @@ pub async fn probe() -> Result<ProbeResult, ProbeError> {
         captured_at: rate_limits.snapshot.captured_at,
         windows: rate_limits.snapshot.windows,
         ordinary_usage_allowed: rate_limits.snapshot.ordinary_usage_allowed,
+        rate_limit_reset_credits: rate_limits.rate_limit_reset_credits,
     })
 }
 
@@ -169,6 +171,52 @@ impl CodexAppServerClient {
         parse_rate_limits(&response, now_epoch()).map_err(parse_error)
     }
 
+    pub async fn list_threads(&mut self) -> Result<Vec<CodexThreadSummary>, ProbeError> {
+        let process = self
+            .process
+            .as_mut()
+            .ok_or(ProbeError::AppServerStartFailed)?;
+        let id = self.next_request_id;
+        self.next_request_id = self
+            .next_request_id
+            .checked_add(1)
+            .ok_or(ProbeError::ProtocolFailure("request id"))?;
+        let response = rpc_request(
+            &mut process.transport.stdin,
+            &mut process.transport.lines,
+            id,
+            "thread/list",
+            json!({
+                "limit": 100,
+                "sortKey": "recency_at",
+                "sortDirection": "desc",
+                "archived": false
+            }),
+        )
+        .await?;
+        parse_thread_summaries(&response)
+    }
+
+    pub async fn read_thread(&mut self, thread_id: &str) -> Result<Value, ProbeError> {
+        let process = self
+            .process
+            .as_mut()
+            .ok_or(ProbeError::AppServerStartFailed)?;
+        let id = self.next_request_id;
+        self.next_request_id = self
+            .next_request_id
+            .checked_add(1)
+            .ok_or(ProbeError::ProtocolFailure("request id"))?;
+        rpc_request(
+            &mut process.transport.stdin,
+            &mut process.transport.lines,
+            id,
+            "thread/read",
+            json!({ "threadId": thread_id, "includeTurns": true }),
+        )
+        .await
+    }
+
     pub async fn shutdown(mut self) -> Result<(), ProbeError> {
         if let Some(process) = self.process.take() {
             process.shutdown().await
@@ -183,6 +231,42 @@ impl CodexAppServerClient {
     pub fn app_server_arguments(&self) -> &[String] {
         &self.arguments
     }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CodexThreadSummary {
+    pub id: String,
+    pub session_id: Option<String>,
+    pub name: Option<String>,
+    pub preview: String,
+}
+
+fn parse_thread_summaries(response: &Value) -> Result<Vec<CodexThreadSummary>, ProbeError> {
+    let data = response
+        .get("data")
+        .and_then(Value::as_array)
+        .ok_or(ProbeError::ProtocolFailure("thread/list"))?;
+    Ok(data
+        .iter()
+        .filter_map(|thread| {
+            Some(CodexThreadSummary {
+                id: thread.get("id")?.as_str()?.to_owned(),
+                session_id: thread
+                    .get("sessionId")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                name: thread
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                preview: thread
+                    .get("preview")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+            })
+        })
+        .collect())
 }
 
 pub struct AppServerProcess {
@@ -532,10 +616,33 @@ fn windows_script_command(path: &Path, arguments: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        extract_result, first_nonempty_line, matches_rpc_id, parse_protocol_line, stdio_arguments,
-        ProbeError,
+        extract_result, first_nonempty_line, matches_rpc_id, parse_protocol_line,
+        parse_thread_summaries, stdio_arguments, ProbeError,
     };
     use serde_json::json;
+
+    #[test]
+    fn thread_summaries_prefer_codex_title_and_keep_default_preview() {
+        let threads = parse_thread_summaries(&json!({
+            "data": [
+                {"id":"thread-a","name":"Codex session title","preview":"First prompt"},
+                {"id":"thread-b","name":null,"preview":"Default title from prompt"},
+                {"name":"Missing identifier","preview":"Ignored malformed row"}
+            ],
+            "nextCursor":null
+        }))
+        .unwrap();
+        assert_eq!(threads.len(), 2);
+        assert_eq!(threads[0].id, "thread-a");
+        assert_eq!(threads[0].name.as_deref(), Some("Codex session title"));
+        assert_eq!(threads[0].preview, "First prompt");
+        assert_eq!(threads[1].name, None);
+        assert_eq!(threads[1].preview, "Default title from prompt");
+        assert!(matches!(
+            parse_thread_summaries(&json!({"threads": []})),
+            Err(ProbeError::ProtocolFailure("thread/list"))
+        ));
+    }
 
     #[cfg(windows)]
     #[test]
@@ -593,7 +700,7 @@ mod tests {
 
     #[cfg(windows)]
     #[tokio::test]
-    async fn windows_fake_app_server_covers_success_auth_json_and_early_exit() {
+    async fn windows_fake_app_server_covers_success_auth_threads_json_and_early_exit() {
         use super::{CodexAppServerClient, CodexLocator, RateLimitSource};
 
         let directory = std::env::temp_dir().join(format!(
@@ -643,6 +750,12 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
             $result = @{ rateLimitsByLimitId = @{ test = @{ primary = $window } } }
             Send-JsonLine @{ id = $request.id; result = $result }
         }
+    } elseif ($request.method -eq 'thread/list') {
+        $result = @{ data = @(@{ id = 'thread-a'; sessionId = 'session-a'; name = 'Synthetic Codex title'; preview = 'Synthetic first prompt' }); nextCursor = $null; backwardsCursor = $null }
+        Send-JsonLine @{ id = $request.id; result = $result }
+    } elseif ($request.method -eq 'thread/read') {
+        $result = @{ thread = @{ id = $request.params.threadId; turns = @(@{ items = @(@{ type = 'userMessage'; content = @(@{ type = 'text'; text = 'Synthetic previous question' }) }, @{ type = 'agentMessage'; phase = 'final_answer'; text = 'Synthetic previous answer' }) }) } }
+        Send-JsonLine @{ id = $request.id; result = $result }
     }
 }
 "#
@@ -659,6 +772,17 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
                     assert_eq!(data.source, RateLimitSource::ByLimitId);
                     assert_eq!(data.snapshot.windows.len(), 1);
                     assert_eq!(data.snapshot.windows[0].used_percent, 37.0);
+                    let threads = client.list_threads().await.unwrap();
+                    assert_eq!(threads.len(), 1);
+                    assert_eq!(threads[0].id, "thread-a");
+                    assert_eq!(threads[0].session_id.as_deref(), Some("session-a"));
+                    assert_eq!(threads[0].name.as_deref(), Some("Synthetic Codex title"));
+                    let detail = client.read_thread("thread-a").await.unwrap();
+                    assert_eq!(detail["thread"]["id"], "thread-a");
+                    assert_eq!(
+                        detail["thread"]["turns"][0]["items"][0]["content"][0]["text"],
+                        "Synthetic previous question"
+                    );
                     client.shutdown().await.unwrap();
                 }
                 "auth" => {

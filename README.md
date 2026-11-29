@@ -49,11 +49,15 @@ Push-Location src-tauri
 Pop-Location
 ```
 
-The desktop uses the same adapter and `pace-core` calculations as the CLI. It refreshes every 60 seconds, stores sanitized snapshots in the OS application-data directory, and stays active when the main window is closed to the tray. A history database failure does not suppress the current live quota result; it only limits quality analysis to the current observation. Repeated refresh failures use capped exponential backoff. The user reported successful Windows tray, refresh, recovery, sleep/resume, notification, shutdown, and no-console-flash acceptance for the latest installer.
+The desktop uses the same adapter and `pace-core` calculations as the CLI. It refreshes every 60 seconds, stores sanitized snapshots in the OS application-data directory, and stays active when the main window is closed to the tray. A history database failure does not suppress the current live quota result; it only limits quality analysis to the current observation. Repeated refresh failures use capped exponential backoff. The Phase 19 Windows baseline was user-reported accepted for tray, refresh, recovery, sleep/resume, notifications, shutdown, and no-console-flash behavior. Version 0.1.25 adds the reset-credit panel; its installer was built but has not yet been installed for visual acceptance.
+
+For desktop quota refresh, Codex Pace prefers the Codex Desktop bundled executable when it is installed, because that App Server may provide richer account reset details. `CODEX_PACE_CODEX` remains an explicit process-scoped override; if no desktop binary is found, the desktop falls back to PATH. The standalone CLI and `pace-probe` continue to use PATH by default. Every selected executable is still checked for its version and locally advertised stdio syntax.
 
 Windows desktop builds suppress console windows for the Codex CLI/App Server child processes, including version/help checks and manual or periodic refreshes. The separate CLI tools continue to use the terminal as expected.
 
-The dashboard includes the usage/time comparison, stored-history graph, reset countdown, and core pace metrics. Settings configure refresh interval, launch-at-login, startup visibility, retention, classification thresholds, and optional transition notifications (disabled by default). Notifications have transition/de-duplication guards; the user reported successful notification delivery in the installed Windows acceptance run.
+The dashboard includes the usage/time comparison, stored-history graph, reset countdown, core pace metrics, and the available usage-limit reset count with any per-reset expiry details returned by Codex. Active projects and sessions appear below the quota information. Settings configure refresh interval, launch-at-login, startup visibility, retention, classification thresholds, and optional transition notifications (disabled by default). Notifications have transition/de-duplication guards; the user reported successful notification delivery in the installed Windows acceptance run.
+
+The optional Codex Cat track has started: PET-01 provides a versioned, sanitized presentation snapshot and pure state mapper. PET-02 adds an on-demand Windows mini floating window, available from the tray and hidden by default. PET-03 bundles the `Pace` animated cat as a transparent local sprite atlas with a still fallback. Task and quota states rotate through suitable atlas actions about every 14 seconds; the sprite now runs at 3–3.5 frames per second. See [docs/pet.md](docs/pet.md) for the current implementation and acceptance status.
 
 The desktop display supports Simplified Chinese and English. New installations default to Simplified Chinese; change the display language in Settings and save to persist it. Dashboard text, tray menu/tooltips, and notifications follow the selected language. CLI human-readable output remains English; JSON field names and status enums are language-neutral and stable.
 
@@ -66,8 +70,10 @@ Windows x64 is the current desktop target. macOS and Linux support is deferred u
 The current x64 NSIS installer is built at:
 
 ```text
-target\release\bundle\nsis\Codex Pace_0.1.0_x64-setup.exe
+target\release\bundle\nsis\Codex Pace_0.1.25_x64-setup.exe
 ```
+
+The active-session dashboard displays Codex's stored session title, your latest question, and the latest Codex reply. Session titles are read from Codex's local state database in read-only mode. When hook excerpts are empty, the desktop App Server supplies the latest conversation messages; only redacted excerpts are held in memory, and hook session IDs are matched by SHA-256.
 
 Build it from PowerShell with:
 
@@ -103,4 +109,4 @@ npm run lint
 Pop-Location
 ```
 
-See [docs/protocol.md](docs/protocol.md) for local protocol observations, [docs/base-verification.md](docs/base-verification.md) for Windows acceptance evidence, and [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) for phase status. Codex Cat remains gated on a recorded BASE-VERIFIED source baseline.
+See [docs/protocol.md](docs/protocol.md) for local protocol observations, [docs/base-verification.md](docs/base-verification.md) for Windows acceptance evidence, and [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) for phase status. The Windows Phase 19 baseline is recorded as BASE-VERIFIED; Codex Cat remains an optional presentation layer.

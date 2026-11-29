@@ -964,7 +964,7 @@ Everything else is secondary.
 
 # 32. Codex Cat: optional Presentation Layer
 
-This is future architecture, not current implementation scope. Preserve the first milestone: Phase 0 → 1 → 2 → 3 → 4 → 6. Pet work requires BASE-VERIFIED and is never an MVP blocker.
+Codex Cat remains an optional post-MVP presentation layer and is never an MVP blocker. Preserve the first milestone: Phase 0 → 1 → 2 → 3 → 4 → 6. Pet implementation requires BASE-VERIFIED. PET-01 defines its shared contract and presenter; PET-02 adds a hidden-by-default, on-demand floating window; PET-03 adds bundled animation resources and artwork.
 
 Codex Cat is a local desktop companion owned by Codex Pace, not a dependency on an official Codex pet API. Reuse Rust, Tauri 2, React, and TypeScript; do not introduce another desktop runtime.
 
@@ -1011,8 +1011,8 @@ type PresentationSnapshotV1 = {
   schemaVersion: 1;
   streamId: string;
   revision: number;
-  capturedAt: string;
-  analyzedAt: string;
+  capturedAt: number | null; // UTC Unix seconds; null before the first snapshot
+  analyzedAt: number; // UTC Unix seconds
   monitoringPaused: boolean;
   refreshInProgress: boolean;
   connection: "connected" | "reconnecting" | "unavailable";
@@ -1022,10 +1022,12 @@ type PresentationSnapshotV1 = {
     id: string;
     windowId: string;
     kind: "quota_reset_confirmed";
-    occurredAt: string;
+    occurredAt: number;
   }>;
 };
 ```
+
+The Rust contract serializes these timestamps as UTC Unix seconds (`capturedAt` is null before the first quota snapshot). `WindowViewModel` carries `windowId`, the stable serialized `QuotaWindowKey`, display name, raw usage/duration/reset values, and the existing `PaceAnalysis`. `windowId` is derived from the key using an unambiguous encoding; it is never a localized label. Reset-event `occurredAt` is also UTC Unix seconds.
 
 pace-core computes summary quality, availability, classification, window selection, and reset semantics. The backend supplies transport revision, service status, and serialized timestamps. Window IDs derive from QuotaWindowKey, never from labels such as “weekly”.
 
@@ -1043,11 +1045,11 @@ Implement this later in pace-core, not in PetPresenter:
 
 1. Use fresh, confirmed account-wide blocking information when its scope is known.
 2. Otherwise summarize explicitly configured/relevant quota buckets. A blocked model-specific bucket does not imply every model is blocked; include its identity and reason in text.
-3. Rank relevant reliable windows by confirmed exhausted state, then FAST/AHEAD/ON_TRACK/SPARE, then higher pace delta, higher usage, shorter remaining time, and stable window key as the final tie-breaker. Missing ranking values sort last.
+3. Until an explicit model/window scope is configured, treat every window returned by the current authenticated App Server response as relevant to the shared summary. Rank reliable windows by confirmed selected-window exhaustion, then FAST/AHEAD/ON_TRACK/SPARE, then higher pace delta, higher usage, shorter remaining time, and stable window key as the final tie-breaker. Missing ranking values sort last. The selected window identity and reason code must accompany model/window-specific constraints.
 4. If a relevant window is missing, stale, or uncertain and the overall constraint cannot be established, expose uncertain/unavailable summary quality. Keep usable individual windows visible in the dashboard without declaring the whole account safe.
 5. Unknown applicability remains explicit. Do not silently choose a new account/model scope.
 
-Do not infer blocked state from a positive pace delta. Do not equate credits or missing fields with usable quota. Confirmed exhaustion and reset events require a core decision based on current evidence.
+Do not infer blocked state from a positive pace delta. Do not equate credits or missing fields with usable quota. `ordinaryUsageAllowed == false` is account-wide blocked evidence; 100% use can establish exhaustion only for the selected quota window and must retain that window's identity. Missing `ordinaryUsageAllowed` alone does not establish blocking or exhaustion. Confirmed reset events require a core decision based on current evidence.
 
 # 34. Pet State machine
 
@@ -1097,7 +1099,8 @@ Requirements:
 - Drag through an explicit hit region; persist logical position, scale, and monitor association.
 - Clamp restored position to a connected monitor's work area. Recover after DPI changes, monitor removal, sleep/resume, or invalid saved coordinates.
 - Optional click-through with a guaranteed Tray action to disable click-through, show, or reset position.
-- One pet window only; repeated Show requests focus/show the existing instance.
+- One pet window only; repeated Show requests show the existing instance without taking keyboard focus.
+- The visible mini companion is topmost over application windows by default so it can remain visible while Codex has focus; it can be hidden from the tray. A later preference may disable topmost behavior.
 - Closing the pet hides it. Quit remains an explicit application action.
 - If transparency fails, offer a normal compact window or disable Pet while Dashboard/Tray/CLI keep working.
 
@@ -1117,6 +1120,7 @@ type PetAssetManifestV1 = {
   states: Record<PetState, string>;
   clips: Record<string, {
     asset: string;
+    rowIndex: number;
     frameWidth: number;
     frameHeight: number;
     frameCount: number;
@@ -1132,7 +1136,7 @@ The renderer exposes load(manifest), play(clipId), setReducedMotion(enabled), pa
 
 Validate schema version, all required states, clip references, positive finite dimensions/frame counts/fps, atlas bounds, bounded decoded size, and paths restricted to the skin directory. Reject scripts, external URLs, and path traversal. RESET_CELEBRATION must not loop. Assets must include license/provenance information.
 
-Missing/broken clips use a bundled static fallback plus a textual state. Reduced-motion mode uses still poses. Hidden windows stop animation timers; showing resumes with the latest snapshot. Respect a configurable frame cap, initially 15 fps; no continuous rendering while static. Do not generate production artwork in the current milestone.
+Missing/broken clips use a bundled static fallback plus a textual state. Reduced-motion mode uses still poses. Hidden windows stop animation timers; showing resumes with the latest snapshot. Respect a configurable frame cap, initially 15 fps; no continuous rendering while static. Artwork may be generated only after BASE-VERIFIED and is bundled locally; never generate it at runtime. The current `pace-cat` atlas is a transparent RGBA v2 sheet (8 columns × 11 rows, 192 × 208 pixel cells); the versioned manifest maps semantic states to atlas rows and a local static fallback.
 
 # 37. Interaction and settings
 
@@ -1146,7 +1150,9 @@ Missing/broken clips use a bundled static fallback plus a textual state. Reduced
 
 Refresh delegates to the existing coalescing/backoff service. Rendering/hovering never triggers acquisition. Data values come unchanged from WindowViewModel; formatting and localization are allowed, quota arithmetic is not.
 
-Store local preferences: enabled (default false), position, scale, skinId, alwaysOnTop (default false), clickThrough (default false), reducedMotion (respect system preference), animationEnabled. Pet failure must not disable Dashboard, Tray, CLI, history, or future MCP.
+Store local preferences: enabled (default false), position, scale, skinId, alwaysOnTop (default true for the visible mini companion), clickThrough (default false), reducedMotion (respect system preference), animationEnabled. The current topmost behavior applies across applications, not only Codex. Pet failure must not disable Dashboard, Tray, CLI, history, or future MCP.
+
+An explicit `animationEnabled` preference may override the system reduced-motion setting for the pet sprite only. Disabling animation leaves task/status text and quota monitoring active. Fresh supported task-hook activity may select a visual clip without changing quota-derived `PetState`.
 
 # 38. Delivery and compatibility
 

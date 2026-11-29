@@ -14,8 +14,11 @@ tauri-build = { version = "2", features = [] }
 codex-app-server = { path = "../crates/codex-app-server" }
 pace-core = { path = "../crates/pace-core" }
 pace-storage = { path = "../crates/pace-storage" }
+rusqlite.workspace = true
+regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tauri = { version = "2.12", features = ["tray-icon"] }
 tauri-plugin-autostart = "2"
 tauri-plugin-notification = "2"

@@ -265,6 +265,332 @@ pub struct SnapshotAnalysis {
     pub events: Vec<QuotaEvent>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PresentationConnection {
+    Connected,
+    Reconnecting,
+    Unavailable,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SummaryQuality {
+    Reliable,
+    Uncertain,
+    Stale,
+    Unavailable,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuotaAvailability {
+    Available,
+    Blocked,
+    Exhausted,
+    Unknown,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CorePetSummary {
+    pub selected_window_id: Option<String>,
+    pub quality: SummaryQuality,
+    pub availability: QuotaAvailability,
+    pub classification: Option<PaceClassification>,
+    pub reason_code: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresentationWindow {
+    pub window_id: String,
+    pub key: QuotaWindowKey,
+    pub limit_name: Option<String>,
+    pub used_percent: f64,
+    pub duration_minutes: Option<i64>,
+    pub resets_at: Option<i64>,
+    pub analysis: PaceAnalysis,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PresentationEventKind {
+    QuotaResetConfirmed,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresentationEvent {
+    pub id: String,
+    pub window_id: String,
+    pub kind: PresentationEventKind,
+    pub occurred_at: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresentationSnapshotV1 {
+    pub schema_version: u8,
+    pub stream_id: String,
+    pub revision: u64,
+    pub captured_at: Option<i64>,
+    pub analyzed_at: i64,
+    pub monitoring_paused: bool,
+    pub refresh_in_progress: bool,
+    pub connection: PresentationConnection,
+    pub summary: CorePetSummary,
+    pub windows: Vec<PresentationWindow>,
+    pub events: Vec<PresentationEvent>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PresentationMetadata {
+    pub stream_id: String,
+    pub revision: u64,
+    pub monitoring_paused: bool,
+    pub refresh_in_progress: bool,
+    pub connection: PresentationConnection,
+}
+
+/// Build the versioned, read-only presentation contract from the same core
+/// snapshot analysis consumed by the CLI and desktop status view.
+pub fn build_presentation_snapshot(
+    snapshot: Option<&QuotaSnapshot>,
+    analysis: Option<&SnapshotAnalysis>,
+    analyzed_at: i64,
+    config: PaceConfig,
+    metadata: PresentationMetadata,
+) -> PresentationSnapshotV1 {
+    let captured_at = snapshot.map(|value| value.captured_at);
+    let analysis_matches = snapshot.zip(analysis).is_some_and(|(snapshot, analysis)| {
+        snapshot.captured_at == analysis.captured_at
+            && snapshot.windows.len() == analysis.windows.len()
+            && snapshot
+                .windows
+                .iter()
+                .zip(&analysis.windows)
+                .all(|(window, result)| window.key == result.key)
+    });
+
+    let windows = if analysis_matches {
+        let (snapshot, analysis) = snapshot.zip(analysis).expect("checked above");
+        snapshot
+            .windows
+            .iter()
+            .zip(&analysis.windows)
+            .map(|(window, result)| PresentationWindow {
+                window_id: presentation_window_id(&window.key),
+                key: window.key.clone(),
+                limit_name: window.limit_name.clone(),
+                used_percent: window.used_percent,
+                duration_minutes: window.duration_minutes,
+                resets_at: window.resets_at,
+                analysis: result.analysis.clone(),
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+
+    let summary = summarize_presentation(
+        snapshot,
+        analysis_matches,
+        &windows,
+        analyzed_at,
+        config,
+        metadata.connection,
+    );
+    let events = if analysis_matches && metadata.connection == PresentationConnection::Connected {
+        analysis
+            .into_iter()
+            .flat_map(|analysis| &analysis.events)
+            .filter(|event| event.kind == QuotaEventKind::QuotaResetDetected)
+            .map(|event| {
+                let window_id = presentation_window_id(&event.window_key);
+                PresentationEvent {
+                    id: format!("reset:{window_id}:{}", event.detected_at),
+                    window_id,
+                    kind: PresentationEventKind::QuotaResetConfirmed,
+                    occurred_at: event.detected_at,
+                }
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+
+    PresentationSnapshotV1 {
+        schema_version: 1,
+        stream_id: metadata.stream_id,
+        revision: metadata.revision,
+        captured_at,
+        analyzed_at,
+        monitoring_paused: metadata.monitoring_paused,
+        refresh_in_progress: metadata.refresh_in_progress,
+        connection: metadata.connection,
+        summary,
+        windows,
+        events,
+    }
+}
+
+/// Encode a window key without relying on display names or ambiguous delimiters.
+pub fn presentation_window_id(key: &QuotaWindowKey) -> String {
+    format!(
+        "{}:{}:{}",
+        key.limit_id.len(),
+        key.limit_id,
+        key.slot.as_str()
+    )
+}
+
+fn summarize_presentation(
+    snapshot: Option<&QuotaSnapshot>,
+    analysis_matches: bool,
+    windows: &[PresentationWindow],
+    analyzed_at: i64,
+    config: PaceConfig,
+    connection: PresentationConnection,
+) -> CorePetSummary {
+    let unavailable = |reason: &str| CorePetSummary {
+        selected_window_id: None,
+        quality: SummaryQuality::Unavailable,
+        availability: QuotaAvailability::Unknown,
+        classification: None,
+        reason_code: reason.to_owned(),
+    };
+
+    if connection != PresentationConnection::Connected {
+        return unavailable(match connection {
+            PresentationConnection::Reconnecting => "connection_reconnecting",
+            PresentationConnection::Unavailable => "connection_unavailable",
+            PresentationConnection::Connected => unreachable!(),
+        });
+    }
+    let Some(snapshot) = snapshot else {
+        return unavailable("no_snapshot");
+    };
+    if !analysis_matches {
+        return CorePetSummary {
+            quality: SummaryQuality::Uncertain,
+            reason_code: "analysis_mismatch".to_owned(),
+            ..unavailable("analysis_mismatch")
+        };
+    }
+    if analyzed_at as i128 - snapshot.captured_at as i128 > config.stale_after_seconds as i128
+        || windows
+            .iter()
+            .any(|window| window.analysis.quality == DataQuality::Stale)
+    {
+        return CorePetSummary {
+            quality: SummaryQuality::Stale,
+            reason_code: "snapshot_stale".to_owned(),
+            ..unavailable("snapshot_stale")
+        };
+    }
+    if snapshot.ordinary_usage_allowed == Some(false) {
+        return CorePetSummary {
+            selected_window_id: None,
+            quality: SummaryQuality::Reliable,
+            availability: QuotaAvailability::Blocked,
+            classification: None,
+            reason_code: "ordinary_usage_blocked".to_owned(),
+        };
+    }
+    if windows.is_empty() {
+        return unavailable("no_quota_windows");
+    }
+    if windows.iter().any(|window| {
+        !matches!(
+            window.analysis.quality,
+            DataQuality::Reliable | DataQuality::ResetDetected
+        ) || window.analysis.unavailable_reason.is_some()
+    }) {
+        return CorePetSummary {
+            quality: SummaryQuality::Uncertain,
+            reason_code: "window_quality_uncertain".to_owned(),
+            ..unavailable("window_quality_uncertain")
+        };
+    }
+
+    let Some(selected) = rank_presentation_windows(windows).into_iter().next() else {
+        return unavailable("no_quota_windows");
+    };
+    let (availability, reason_code) = if selected.used_percent >= 100.0 {
+        (QuotaAvailability::Exhausted, "selected_window_exhausted")
+    } else {
+        (QuotaAvailability::Available, "selected_window_available")
+    };
+
+    CorePetSummary {
+        selected_window_id: Some(selected.window_id.clone()),
+        quality: SummaryQuality::Reliable,
+        availability,
+        classification: (selected.analysis.classification != PaceClassification::Unavailable)
+            .then_some(selected.analysis.classification),
+        reason_code: reason_code.to_owned(),
+    }
+}
+
+pub fn rank_presentation_windows(windows: &[PresentationWindow]) -> Vec<&PresentationWindow> {
+    let mut ranked: Vec<_> = windows.iter().collect();
+    ranked.sort_by(|left, right| presentation_rank(left, right));
+    ranked
+}
+
+fn presentation_rank(left: &PresentationWindow, right: &PresentationWindow) -> std::cmp::Ordering {
+    let reliable = |window: &PresentationWindow| {
+        matches!(
+            window.analysis.quality,
+            DataQuality::Reliable | DataQuality::ResetDetected
+        ) && window.analysis.unavailable_reason.is_none()
+    };
+    let exhausted = |window: &PresentationWindow| {
+        reliable(window) && window.used_percent.is_finite() && window.used_percent >= 100.0
+    };
+    let usage = |window: &PresentationWindow| {
+        if window.used_percent.is_finite() && (0.0..=100.0).contains(&window.used_percent) {
+            window.used_percent
+        } else {
+            f64::NEG_INFINITY
+        }
+    };
+    let class_rank = |classification| match classification {
+        PaceClassification::Fast => 4,
+        PaceClassification::Ahead => 3,
+        PaceClassification::OnTrack => 2,
+        PaceClassification::Spare => 1,
+        PaceClassification::Unavailable => 0,
+    };
+    reliable(right)
+        .cmp(&reliable(left))
+        .then_with(|| exhausted(right).cmp(&exhausted(left)))
+        .then_with(|| {
+            class_rank(right.analysis.classification).cmp(&class_rank(left.analysis.classification))
+        })
+        .then_with(|| {
+            right
+                .analysis
+                .pace_delta_pp
+                .unwrap_or(f64::NEG_INFINITY)
+                .total_cmp(&left.analysis.pace_delta_pp.unwrap_or(f64::NEG_INFINITY))
+        })
+        .then_with(|| usage(right).total_cmp(&usage(left)))
+        .then_with(|| {
+            left.analysis
+                .remaining_duration_seconds
+                .unwrap_or(u64::MAX)
+                .cmp(
+                    &right
+                        .analysis
+                        .remaining_duration_seconds
+                        .unwrap_or(u64::MAX),
+                )
+        })
+        .then_with(|| left.key.cmp(&right.key))
+}
+
 /// Analyze one observation against earlier snapshots. The history is borrowed and never persisted.
 /// Out-of-order and duplicate snapshots are ignored for comparison.
 pub fn analyze_snapshot(
@@ -493,7 +819,10 @@ fn reset_tracks_time(
     };
     let sample_delta = after.0 as i128 - before.0 as i128;
     let reset_delta = after_reset as i128 - before_reset as i128;
-    sample_delta > 0 && (sample_delta - reset_delta).abs() <= tolerance as i128
+    // An unchanged reset timestamp must never count as tracking elapsed time.
+    // With frequent polling, the tolerance can exceed the sample interval and
+    // otherwise make a fixed reset look like a sliding window.
+    sample_delta > 0 && reset_delta > 0 && (sample_delta - reset_delta).abs() <= tolerance as i128
 }
 
 fn probable_reset(previous: &QuotaWindow, current: &QuotaWindow, config: PaceConfig) -> bool {
@@ -978,5 +1307,208 @@ mod tests {
         let json = serde_json::to_string(&result).unwrap();
         assert!(!json.contains("NaN"));
         assert!(json.contains("\"paceRatio\":null"));
+    }
+
+    fn presentation(
+        current: Option<&QuotaSnapshot>,
+        history: &[QuotaSnapshot],
+        now: i64,
+        connection: PresentationConnection,
+    ) -> PresentationSnapshotV1 {
+        let analysis =
+            current.map(|snapshot| analyze_snapshot(snapshot, history, now, PaceConfig::default()));
+        build_presentation_snapshot(
+            current,
+            analysis.as_ref(),
+            now,
+            PaceConfig::default(),
+            PresentationMetadata {
+                stream_id: "test-stream".into(),
+                revision: 7,
+                monitoring_paused: true,
+                refresh_in_progress: false,
+                connection,
+            },
+        )
+    }
+
+    #[test]
+    fn presentation_contract_selects_the_most_constrained_reliable_window() {
+        let now = 10_000;
+        let current = snapshot(
+            now,
+            vec![
+                keyed_window("zeta", "secondary", 80.0, 100, 13_000),
+                keyed_window("alpha", "primary", 100.0, 100, 13_000),
+                keyed_window("beta", "other", 40.0, 100, 13_000),
+            ],
+        );
+        let result = presentation(Some(&current), &[], now, PresentationConnection::Connected);
+
+        assert_eq!(result.schema_version, 1);
+        assert_eq!(result.stream_id, "test-stream");
+        assert_eq!(result.revision, 7);
+        assert!(result.monitoring_paused);
+        assert!(!result.refresh_in_progress);
+        assert_eq!(result.windows.len(), 3);
+        assert_eq!(result.summary.quality, SummaryQuality::Reliable);
+        assert_eq!(result.summary.availability, QuotaAvailability::Exhausted);
+        assert_eq!(
+            result.summary.classification,
+            Some(PaceClassification::Fast)
+        );
+        assert_eq!(result.summary.reason_code, "selected_window_exhausted");
+        assert_eq!(
+            result.summary.selected_window_id.as_deref(),
+            Some(presentation_window_id(&current.windows[1].key).as_str())
+        );
+        let shared_analysis = analyze_snapshot(&current, &[], now, PaceConfig::default());
+        for (view, core) in result.windows.iter().zip(shared_analysis.windows) {
+            assert_eq!(view.key, core.key);
+            assert_eq!(view.analysis, core.analysis);
+        }
+    }
+
+    #[test]
+    fn presentation_does_not_infer_blocking_from_missing_optional_permission() {
+        let now = 10_000;
+        let current = snapshot(
+            now,
+            vec![keyed_window("codex", "primary", 20.0, 100, 13_000)],
+        );
+        let result = presentation(Some(&current), &[], now, PresentationConnection::Connected);
+        assert_eq!(result.summary.availability, QuotaAvailability::Available);
+        assert_eq!(result.summary.quality, SummaryQuality::Reliable);
+
+        let mut blocked = current;
+        blocked.ordinary_usage_allowed = Some(false);
+        let result = presentation(Some(&blocked), &[], now, PresentationConnection::Connected);
+        assert_eq!(result.summary.availability, QuotaAvailability::Blocked);
+        assert_eq!(result.summary.reason_code, "ordinary_usage_blocked");
+
+        let mut no_windows = snapshot(now, vec![]);
+        no_windows.ordinary_usage_allowed = Some(false);
+        let result = presentation(
+            Some(&no_windows),
+            &[],
+            now,
+            PresentationConnection::Connected,
+        );
+        assert_eq!(result.summary.availability, QuotaAvailability::Blocked);
+        assert_eq!(result.summary.quality, SummaryQuality::Reliable);
+    }
+
+    #[test]
+    fn presentation_quality_prevents_uncertain_or_stale_data_from_driving_pet_state() {
+        let now = 10_000;
+        let current = snapshot(
+            now,
+            vec![
+                keyed_window("good", "primary", 10.0, 100, 13_000),
+                QuotaWindow {
+                    resets_at: None,
+                    ..keyed_window("unknown", "secondary", 10.0, 100, 13_000)
+                },
+            ],
+        );
+        let result = presentation(Some(&current), &[], now, PresentationConnection::Connected);
+        assert_eq!(result.summary.quality, SummaryQuality::Uncertain);
+        assert_eq!(result.summary.classification, None);
+        assert_eq!(result.summary.availability, QuotaAvailability::Unknown);
+        assert_eq!(result.summary.selected_window_id, None);
+
+        let stale = snapshot(
+            now - 1_000,
+            vec![keyed_window("codex", "primary", 10.0, 100, 13_000)],
+        );
+        let result = presentation(Some(&stale), &[], now, PresentationConnection::Connected);
+        assert_eq!(result.summary.quality, SummaryQuality::Stale);
+        assert_eq!(result.summary.availability, QuotaAvailability::Unknown);
+    }
+
+    #[test]
+    fn presentation_connection_and_empty_snapshot_are_unavailable() {
+        let now = 10_000;
+        for connection in [
+            PresentationConnection::Unavailable,
+            PresentationConnection::Reconnecting,
+        ] {
+            let result = presentation(None, &[], now, connection);
+            assert_eq!(result.summary.quality, SummaryQuality::Unavailable);
+            assert_eq!(result.summary.availability, QuotaAvailability::Unknown);
+            assert_eq!(result.summary.classification, None);
+        }
+
+        let empty = snapshot(now, vec![]);
+        let result = presentation(Some(&empty), &[], now, PresentationConnection::Connected);
+        assert_eq!(result.summary.reason_code, "no_quota_windows");
+        assert_eq!(result.summary.quality, SummaryQuality::Unavailable);
+    }
+
+    #[test]
+    fn presentation_reset_events_have_stable_window_scoped_ids() {
+        let prior = snapshot(
+            10_000,
+            vec![keyed_window("codex", "primary", 70.0, 100, 10_100)],
+        );
+        let current = snapshot(
+            10_100,
+            vec![keyed_window("codex", "primary", 5.0, 100, 16_100)],
+        );
+        let result = presentation(
+            Some(&current),
+            std::slice::from_ref(&prior),
+            10_100,
+            PresentationConnection::Connected,
+        );
+        assert_eq!(result.events.len(), 1);
+        assert_eq!(
+            result.events[0].kind,
+            PresentationEventKind::QuotaResetConfirmed
+        );
+        assert_eq!(result.events[0].occurred_at, 10_100);
+        assert_eq!(result.events[0].id, "reset:5:codex:primary:10100");
+
+        let disconnected = build_presentation_snapshot(
+            Some(&current),
+            Some(&analyze_snapshot(
+                &current,
+                std::slice::from_ref(&prior),
+                10_100,
+                PaceConfig::default(),
+            )),
+            10_101,
+            PaceConfig::default(),
+            PresentationMetadata {
+                stream_id: "test-stream".into(),
+                revision: 8,
+                monitoring_paused: false,
+                refresh_in_progress: true,
+                connection: PresentationConnection::Reconnecting,
+            },
+        );
+        assert!(disconnected.events.is_empty());
+    }
+
+    #[test]
+    fn presentation_window_keys_are_unambiguous_and_json_is_stable() {
+        let a = QuotaWindowKey {
+            limit_id: "a:b".into(),
+            slot: WindowSlot::Other("c".into()),
+        };
+        let b = QuotaWindowKey {
+            limit_id: "a".into(),
+            slot: WindowSlot::Other("b:c".into()),
+        };
+        assert_ne!(presentation_window_id(&a), presentation_window_id(&b));
+
+        let value = presentation(None, &[], 10_000, PresentationConnection::Unavailable);
+        let json = serde_json::to_value(value).unwrap();
+        assert_eq!(json["schemaVersion"], 1);
+        assert_eq!(json["connection"], "unavailable");
+        assert_eq!(json["monitoringPaused"], true);
+        assert_eq!(json["summary"]["quality"], "unavailable");
+        assert!(json["capturedAt"].is_null());
+        assert!(json["windows"].as_array().unwrap().is_empty());
     }
 }

@@ -32,6 +32,8 @@ jobs:
         working-directory: ui
       - run: npm run lint
         working-directory: ui
+      - run: npm run test:presentation
+        working-directory: ui
 
   desktop-bundle:
     needs: [rust, ui-tooling]

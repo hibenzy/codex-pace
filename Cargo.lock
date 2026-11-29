@@ -506,7 +506,7 @@ dependencies = [
 
 [[package]]
 name = "codex-app-server"
-version = "0.1.0"
+version = "0.1.25"
 dependencies = [
  "pace-core",
  "serde",
@@ -516,13 +516,16 @@ dependencies = [
 
 [[package]]
 name = "codex-pace-desktop"
-version = "0.1.0"
+version = "0.1.25"
 dependencies = [
  "codex-app-server",
  "pace-core",
  "pace-storage",
+ "regex",
+ "rusqlite",
  "serde",
  "serde_json",
+ "sha2",
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",
@@ -2542,7 +2545,7 @@ dependencies = [
 
 [[package]]
 name = "pace-cli"
-version = "0.1.0"
+version = "0.1.25"
 dependencies = [
  "codex-app-server",
  "pace-core",
@@ -2554,7 +2557,7 @@ dependencies = [
 
 [[package]]
 name = "pace-core"
-version = "0.1.0"
+version = "0.1.25"
 dependencies = [
  "serde",
  "serde_json",
@@ -2562,7 +2565,7 @@ dependencies = [
 
 [[package]]
 name = "pace-mcp"
-version = "0.1.0"
+version = "0.1.25"
 dependencies = [
  "codex-app-server",
  "pace-core",
@@ -2575,7 +2578,7 @@ dependencies = [
 
 [[package]]
 name = "pace-storage"
-version = "0.1.0"
+version = "0.1.25"
 dependencies = [
  "pace-core",
  "rusqlite",

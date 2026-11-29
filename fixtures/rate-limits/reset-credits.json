@@ -1,0 +1,39 @@
+{
+  "rateLimitsByLimitId": {
+    "codex": {
+      "primary": {
+        "usedPercent": 12,
+        "windowDurationMins": 300,
+        "resetsAt": 1900000000
+      }
+    }
+  },
+  "rateLimitResetCredits": {
+    "availableCount": 3,
+    "credits": [
+      {
+        "id": "synthetic-credit-id-1",
+        "resetType": "codexRateLimits",
+        "status": "available",
+        "grantedAt": 1900000000,
+        "expiresAt": 1900604800
+      },
+      {
+        "id": "synthetic-credit-id-2",
+        "resetType": "codexRateLimits",
+        "status": "available",
+        "grantedAt": 1900000100,
+        "expiresAt": null
+      },
+      {
+        "id": "synthetic-credit-id-3",
+        "resetType": "unknown",
+        "status": "available",
+        "grantedAt": 1900000200,
+        "futureField": "ignored"
+      }
+    ],
+    "futureSummaryField": true
+  },
+  "accountId": "synthetic-account-marker"
+}

@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "skinId": "pace-cat",
+  "displayName": "Pace",
+  "license": "Generated with OpenAI ImageGen; see applicable OpenAI terms",
+  "attribution": "OpenAI ImageGen, generated 2026-10-10 for Codex Pace",
+  "states": {
+    "UNKNOWN": "waiting",
+    "UNCERTAIN": "waiting",
+    "RESTING": "idle",
+    "ALARMED": "failed",
+    "CAUTIOUS": "review",
+    "CALM": "idle",
+    "PLAYFUL": "jumping",
+    "RESET_CELEBRATION": "waving"
+  },
+  "clips": {
+    "idle": {"asset":"./pace-cat-v2.png","rowIndex":0,"frameWidth":192,"frameHeight":208,"frameCount":6,"fps":3,"loop":true,"anchor":{"x":0.5,"y":0.95},"fallbackAsset":"./pace-cat-still.png"},
+    "running-right": {"asset":"./pace-cat-v2.png","rowIndex":1,"frameWidth":192,"frameHeight":208,"frameCount":8,"fps":3.5,"loop":true,"anchor":{"x":0.5,"y":0.95},"fallbackAsset":"./pace-cat-still.png"},
+    "running-left": {"asset":"./pace-cat-v2.png","rowIndex":2,"frameWidth":192,"frameHeight":208,"frameCount":8,"fps":3.5,"loop":true,"anchor":{"x":0.5,"y":0.95},"fallbackAsset":"./pace-cat-still.png"},
+    "waving": {"asset":"./pace-cat-v2.png","rowIndex":3,"frameWidth":192,"frameHeight":208,"frameCount":4,"fps":3,"loop":false,"anchor":{"x":0.5,"y":0.95},"fallbackAsset":"./pace-cat-still.png"},
+    "jumping": {"asset":"./pace-cat-v2.png","rowIndex":4,"frameWidth":192,"frameHeight":208,"frameCount":5,"fps":3.2,"loop":true,"anchor":{"x":0.5,"y":0.95},"fallbackAsset":"./pace-cat-still.png"},
+    "failed": {"asset":"./pace-cat-v2.png","rowIndex":5,"frameWidth":192,"frameHeight":208,"frameCount":8,"fps":3.2,"loop":true,"anchor":{"x":0.5,"y":0.95},"fallbackAsset":"./pace-cat-still.png"},
+    "waiting": {"asset":"./pace-cat-v2.png","rowIndex":6,"frameWidth":192,"frameHeight":208,"frameCount":6,"fps":3,"loop":true,"anchor":{"x":0.5,"y":0.95},"fallbackAsset":"./pace-cat-still.png"},
+    "work": {"asset":"./pace-cat-v2.png","rowIndex":7,"frameWidth":192,"frameHeight":208,"frameCount":6,"fps":3.5,"loop":true,"anchor":{"x":0.5,"y":0.95},"fallbackAsset":"./pace-cat-still.png"},
+    "review": {"asset":"./pace-cat-v2.png","rowIndex":8,"frameWidth":192,"frameHeight":208,"frameCount":6,"fps":3,"loop":true,"anchor":{"x":0.5,"y":0.95},"fallbackAsset":"./pace-cat-still.png"}
+  }
+}

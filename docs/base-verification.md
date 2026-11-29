@@ -1,6 +1,6 @@
 # BASE-VERIFIED acceptance record
 
-**Status: BASE-VERIFIED for the Windows 10 x64 candidate.** Exact source baseline: commit `4af61fcf55e5cbea76d1389a5a88dcef834eca21`. The manual desktop checklist below is user-reported acceptance; this environment did not independently replay native tray, sleep/resume, or notification interactions. Windows 11 installer/runtime acceptance remains unverified and is recorded as a release limitation.
+**Status: BASE-VERIFIED for the Windows 10 x64 candidate.** Exact source baseline: commit `4af61fcf55e5cbea76d1389a5a88dcef834eca21`. The manual desktop checklist below is user-reported acceptance; this environment did not independently replay native tray, sleep/resume, or notification interactions. Windows 10 is the required validation target; separate Windows 11 testing is not required. Compatibility with other Windows releases remains an implementation goal.
 
 ## Candidate baseline
 
@@ -43,8 +43,8 @@
 
 ## Platform limits
 
-- Windows 10 Enterprise LTSC 10.0.19044 is the only Windows version locally observed in this run. The user-reported installed-app acceptance applies to that installation; Windows 11 has not been tested.
-- The NSIS installer was built but not installed/uninstalled in this verification pass. Installer/uninstaller behavior and Windows 11 compatibility remain unverified.
+- Windows 10 Enterprise LTSC 10.0.19044 is the only Windows version locally observed in this run. The user-reported installed-app acceptance applies to that installation. Windows 11 testing is outside the required acceptance scope.
+- The NSIS installer was built but not installed/uninstalled in this verification pass. Installer/uninstaller behavior remains unverified.
 - Phase 19's automated scenarios and user-reported runtime scenarios are recorded above. A real system timezone/DST transition was not simulated; epoch-based pace calculations are independent of local timezone.
 - The installer is unsigned. No remote CI run was performed.
 

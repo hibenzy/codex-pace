@@ -50,12 +50,47 @@ h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
 .actual-point { fill: #a2f1d7; stroke: #13221e; stroke-width: 1; }
 .chart-axis { display: flex; justify-content: space-between; color: #7f8b9b; font: 10px 'Cascadia Mono', Consolas, monospace; }
 .page-footer { gap: 9px; justify-content: center; margin-top: 30px; color: #788493; font: 11px 'Cascadia Mono', Consolas, monospace; }
+.reset-credits-panel { display: grid; gap: 12px; margin-top: 20px; padding: 19px 21px; border: 1px solid #3a4655; border-radius: 15px; background: linear-gradient(135deg, #1a222e, #141b25 75%); box-shadow: 0 10px 25px #0002; }
+.reset-credits-heading { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+.reset-credits-heading > div:first-child { min-width: 0; }
+.reset-credits-heading p:not(.eyebrow) { margin: 0; color: #aab5c3; font-size: 12px; line-height: 1.55; }
+.reset-credits-count { display: grid; flex: 0 0 auto; justify-items: end; gap: 3px; }
+.reset-credits-count strong { color: #9ce5cf; font: 600 24px 'Cascadia Mono', Consolas, monospace; }
+.reset-credits-count span { color: #91a0af; font-size: 10px; }
+.reset-credits-note { margin: 0; color: #9aa8b8; font-size: 11px; line-height: 1.5; }
+.reset-credit-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.reset-credit-item { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid #303d49; border-radius: 9px; background: #0e151dcc; }
+.reset-credit-item-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.reset-credit-item-heading strong { color: #e5edf3; font-size: 12px; }
+.reset-credit-status { flex: 0 0 auto; padding: 3px 7px; border-radius: 999px; color: #cbd4de; background: #313a46; font-size: 10px; }
+.reset-credit-status.available { color: #a4e8ce; background: #214a3b88; }
+.reset-credit-dates { display: flex; flex-wrap: wrap; gap: 5px 18px; color: #91a0af; font-size: 10px; line-height: 1.5; }
 .error-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; border: 1px solid #794f48; background: #3b211f88; color: #f3c4bd; border-radius: 12px; padding: 15px 18px; margin: 24px 0; font-size: 12px; }
 .error-banner strong { width: 100%; font-size: 13px; }
 .error-banner span { flex: 1; overflow-wrap: anywhere; }
 .error-banner button { border: 0; background: transparent; color: #9ce5cf; cursor: pointer; }
 .error-banner details { flex-basis: 100%; color: #d1b7b4; }
 .error-banner code { display: block; margin-top: 5px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.activity-panel { display: grid; gap: 14px; margin: 22px 0 18px; padding: 19px 21px; border: 1px solid #354653; border-radius: 15px; background: linear-gradient(135deg, #17242a, #151d27 72%); box-shadow: 0 10px 25px #0002; }
+.activity-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.activity-heading .eyebrow { margin-bottom: 5px; color: #91cbb9; }
+.activity-heading h2 { margin: 0; color: #f1f5f8; font-size: 19px; font-weight: 600; overflow-wrap: anywhere; }
+.activity-count { flex: 0 0 auto; padding: 6px 10px; border: 1px solid #326b59; border-radius: 999px; color: #a4e8ce; background: #1c473844; font-size: 11px; }
+.active-project-list { display: grid; gap: 14px; }
+.active-project-group { min-width: 0; }
+.active-project-group h3 { margin: 0 0 8px; color: #c4d5dc; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.active-session-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 350px), 1fr)); gap: 9px; }
+.active-session { min-width: 0; padding: 11px 13px; border: 1px solid #303d49; border-radius: 10px; background: #0e151dcc; }
+.active-session-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.active-session-heading strong { min-width: 0; color: #e8eef3; font-size: 13px; font-weight: 550; overflow-wrap: anywhere; }
+.active-session-name { display: grid; min-width: 0; gap: 3px; }
+.active-session-name > span, .active-session-reply > span { color: #91a0af; font-size: 10px; }
+.active-session-status { flex: 0 0 auto; padding: 4px 7px; border-radius: 999px; color: #a4e8ce; background: #214a3b88; font-size: 10px; }
+.active-session-status.needsInput { color: #ffd095; background: #54391f99; }
+.active-session p { margin: 7px 0 0; color: #91a0af; font-size: 10px; }
+.active-session-reply { margin-top: 9px; padding-top: 8px; border-top: 1px solid #ffffff12; }
+.active-session-reply p { display: -webkit-box; margin-top: 4px; overflow: hidden; color: #e0e8ef; font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+.activity-enable { justify-self: start; padding: 7px 10px; border: 1px solid #3a6658; border-radius: 8px; color: #b5ead8; background: #1c382f; cursor: pointer; font-size: 11px; }
 .empty-state { display: grid; justify-items: center; gap: 9px; text-align: center; padding: 105px 20px; color: #9aa6b5; }
 .empty-state h2 { margin: 12px 0 0; color: #edf1f5; font-size: 18px; }
 .empty-state p { margin: 0; font-size: 13px; }
@@ -74,5 +109,25 @@ h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
 .refresh-button.primary { border-color: #67bca0; background: #245943; }
 .spin { display: inline-block; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-@media (max-width: 640px) { .shell { width: min(100% - 32px, 520px); padding-top: 24px; } .overview { display: block; } .overview > p { margin-top: 8px; } .quota-card { padding: 20px 17px; } .card-footer { font-size: 10px; } }
+@media (max-width: 640px) { .shell { width: min(100% - 32px, 520px); padding-top: 24px; } .overview { display: block; } .overview > p { margin-top: 8px; } .quota-card { padding: 20px 17px; } .card-footer { font-size: 10px; } .reset-credits-heading { align-items: flex-start; flex-direction: column; } .reset-credits-count { justify-items: start; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; } }
+.pet-motion-enabled .pet-sprite { animation-duration: var(--sprite-duration) !important; animation-iteration-count: var(--sprite-iterations) !important; }
+.pet-root:not(.pet-motion-enabled) .pet-sprite { animation-play-state: paused; }
+
+html:has(.pet-root), html:has(.pet-root) body { min-width: 0; min-height: 0; overflow: hidden; background: transparent; }
+.pet-root { display: flex; width: 100%; height: auto; min-height: 0; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 5px; overflow: visible; background: transparent; border: 0; box-shadow: none; color: #f1f5f8; text-align: center; user-select: none; cursor: grab; }
+.pet-root:active { cursor: grabbing; }
+.pet-sprite { width: 108px; height: 117px; flex: 0 0 auto; background-repeat: no-repeat; background-size: 864px 1287px; animation-name: pet-cat-sprite; animation-iteration-count: infinite; }
+.pet-sprite-fallback { width: 108px; height: 117px; flex: 0 0 auto; object-fit: contain; }
+.pet-root-hidden .pet-sprite { animation-play-state: paused; }
+@keyframes pet-cat-sprite { to { background-position-x: var(--sprite-end); } }
+.pet-info { width: 100%; flex: 0 0 auto; box-sizing: border-box; padding: 6px 7px; border: 1px solid #ffffff38; border-radius: 12px; background: #111923dc; box-shadow: 0 3px 12px #0008; backdrop-filter: blur(7px); }
+.pet-name { margin: 0 0 3px; color: #b8f1dd; font: 700 9px 'Cascadia Mono', Consolas, monospace; letter-spacing: .16em; }
+.pet-state { margin: 0; color: #fff; font-size: 13px; font-weight: 700; }
+.pet-task-status { margin: 6px 0 0; color: #b9e8d8; font-size: 11px; font-weight: 700; }
+.pet-task-title { display: -webkit-box; max-width: 100%; margin: 3px 0 0; overflow: hidden; color: #fff; font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 5; }
+.pet-project-name { color: #b9e8d8; font-weight: 700; }
+.pet-usage { max-width: 100%; margin: 5px 0 0; color: #e4eaf1; font: 10px/1.4 'Cascadia Mono', Consolas, monospace; overflow-wrap: anywhere; }
+.pet-usage-limit { color: #aab7c5; }
+.task-bridge-settings { padding: 12px; border: 1px solid #3b4755; border-radius: 10px; background: #131b25; }
+.task-bridge-settings p { margin: 7px 0; color: #aeb9c7; font-size: 12px; line-height: 1.5; }

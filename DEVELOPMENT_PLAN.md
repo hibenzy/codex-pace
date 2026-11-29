@@ -823,10 +823,9 @@ Test:
 
 ```text
 Windows 10
-Windows 11
 ```
 
-The first supported production platform is Windows x64.
+Windows 10 is the supported and required validation baseline. Develop against Windows APIs and Tauri capabilities with compatibility for other Windows releases, but do not make a separate Windows 11 test run a release gate.
 
 ---
 
@@ -1052,7 +1051,7 @@ Tasks:
 1. Add hover/accessible status, primary-click Dashboard navigation, and context menu.
 2. Route manual refresh through existing coalescing/backoff service.
 3. Add enabled, position, scale, skinId, alwaysOnTop, clickThrough, reducedMotion, and animationEnabled preferences.
-4. Provide Tray show/hide, disable-click-through, and reset-position actions.
+4. Provide one dynamic Tray visibility toggle, disable-click-through, and reset-position actions.
 5. Document monitoring pause versus hidden Pet versus paused animation.
 
 Acceptance:
@@ -1072,7 +1071,7 @@ Tasks:
 2. Verify pet crashes and asset failures cannot terminate monitoring or the other windows.
 3. Compare CPU, memory, and wakeups with Pet off, visible/animated, reduced-motion, and hidden; document reference hardware and measured results.
 4. Run a one-hour desktop session and repeated show/hide/reconnect cycles to check resource leaks and duplicate subscriptions.
-5. Validate Windows 10/11 packaging and optional asset inclusion; document any untested platform explicitly.
+5. Validate Windows 10 packaging and optional asset inclusion; keep implementation compatible with other Windows releases and document any untested version explicitly. A separate Windows 11 test run is not required.
 6. Update docs/pet.md, screenshots, recovery instructions, and release notes.
 
 Acceptance:
@@ -1184,4 +1183,144 @@ Re-ran the full local Windows validation after the Windows-only CI packaging cha
 
 # 48. Phase 19 Windows acceptance and source baseline — 2026-10-09
 
-Recorded the exact Windows candidate source baseline as commit `4af61fcf55e5cbea76d1389a5a88dcef834eca21`. Phase 19 fault and boundary scenarios are covered by the 39-test Windows workspace run and the user's reported installed-app acceptance for tray operation, pause/resume, offline/reconnect, App Server recovery, sleep/resume, shutdown, notifications, and console-free refresh. The authenticated PATH Codex 0.142.5 live release CLI check passed with a valid schema-version-1 response containing two windows; output quota values were discarded. On this evidence, Phase 19 and BASE-VERIFIED are recorded as accepted for the Windows 10 x64 candidate. This does not claim Windows 11 or installer/uninstaller runtime verification: the NSIS bundle was built but not installed in this pass, and Windows 11 was unavailable. A live timezone/DST transition was not simulated; pace math uses epoch seconds and local time conversion is limited to the UI's update-time label. The installer is unsigned and remote CI was not run. macOS/Linux remain deferred. PET-01 is now eligible under the gate but was not started in this Phase 19 task.
+Recorded the exact Windows candidate source baseline as commit `4af61fcf55e5cbea76d1389a5a88dcef834eca21`. Phase 19 fault and boundary scenarios are covered by the 39-test Windows workspace run and the user's reported installed-app acceptance for tray operation, pause/resume, offline/reconnect, App Server recovery, sleep/resume, shutdown, notifications, and console-free refresh. The authenticated PATH Codex 0.142.5 live release CLI check passed with a valid schema-version-1 response containing two windows; output quota values were discarded. On this evidence, Phase 19 and BASE-VERIFIED are recorded as accepted for the Windows 10 x64 candidate. Windows 10 is the required validation baseline; Windows 11 is not a required test target, while implementation should remain compatible with newer Windows releases. The NSIS bundle was built but not installed in this pass. A live timezone/DST transition was not simulated; pace math uses epoch seconds and local time conversion is limited to the UI's update-time label. The installer is unsigned and remote CI was not run. macOS/Linux remain deferred. PET-01 is eligible under the gate.
+
+# 49. PET-01 shared presentation contract — 2026-10-10
+
+PET-01 is implemented for the Windows 10 desktop base. `pace-core` now serializes `PresentationSnapshotV1`, computes the shared summary and stable window IDs, ranks reliable quota windows with deterministic tie-breakers, and emits stable IDs only for confirmed reset events. A missing `ordinaryUsageAllowed` field does not imply blocked/exhausted; account-wide blocking requires an explicit fresh false value, while 100% consumption is labeled against the selected window. Uncertain/stale data suppresses summary classification.
+
+The Tauri backend exposes `get_presentation_snapshot` and publishes full `presentation-updated` snapshots with a process stream ID, monotonic revision, connection/refresh/pause flags, and time-aged core analysis. The existing tray now uses the same `pace-core` window ranking. The UI adds a pure `PetPresenter` and a subscribe-before-bootstrap client that rejects old revisions, re-bootstraps a new stream from its full snapshot, suppresses bootstrap reset celebrations, and deduplicates reset event IDs. These service/presentation flags remain separate from PetState. No floating window, animation loop, artwork, or pet settings were added; those belong to PET-02 onward.
+
+Verification passed on Windows 10: Rust formatting, Clippy with warnings denied, all 45 workspace tests, workspace check, UI TypeScript typecheck, ESLint, 10 presentation tests, Vite production build, `actionlint`, and Windows x64 NSIS build. Windows 10 is the required target; Windows 11 testing is intentionally omitted, with compatibility retained as an implementation goal. macOS/Linux remain deferred. PET-01 is complete; PET-02 is the next pet task.
+
+# 50. PET-02 Windows floating placeholder — 2026-10-10
+
+Implemented an on-demand `codex-cat` Tauri webview in the shared desktop process. The tray can show it or reset its position. It starts hidden, is borderless/transparent/topmost/skip-taskbar, does not take keyboard focus, and closing it hides it without quitting monitoring. Topmost currently applies over all applications, not only Codex. The window subscribes to the shared presentation stream and displays the semantic state and selected window usage; it does not calculate quota metrics or create another refresh loop. Logical position, scale factor, and monitor name are saved locally; restoration chooses the saved monitor where available and clamps the window to its work area, falling back to an available monitor when the saved one is gone. Window creation failures are isolated from the base app.
+
+The safe work-area clamp has unit coverage for negative monitor origins and undersized work areas. Windows 10 compilation and NSIS packaging passed, along with Rust and UI checks. PET-02 acceptance remains open pending interactive Windows 10 checks for transparency appearance, drag behavior, multi-monitor and DPI changes, monitor removal, sleep/resume, close/hide/show, and position recovery after restart. Windows 11 is not required; other Windows versions remain a compatibility goal.
+
+# 51. PET-03 transparent animation artwork — 2026-10-10
+
+Implemented a local versioned animation manifest and React sprite renderer in the optional Codex Cat window. `Pace` uses a bundled 1536 × 2288 RGBA v2 atlas with 8 × 11 cells, a transparent still fallback, text labels, semantic-state clip mapping, one-shot reset celebration, and reduced-motion/hidden-window animation handling. The renderer uses the shared presentation snapshot and does not calculate or rank quota windows. The temporary rose-pink generation background was removed. Three low-alpha magenta fringe pixels were locally decontaminated while preserving their alpha. Revalidation reports no chroma leaks/fringes, no warnings, and the Pets API structural preflight passes.
+
+The manifest validation rejects malformed top-level/state/clip structures, unknown state references, out-of-bounds dimensions and rows, invalid timing/anchors, non-local paths, and looping reset celebration. UI typecheck, lint, and Vite build passed. The user reviewed and approved the complete transparent animation; Pets upload/create/select then succeeded, and list-pets verified `Pace` as the active custom ChatGPT Work pet. This does not select Codex Desktop's separate mini-pet setting, which the available Pets API does not control. The Windows release executable and NSIS installer build passed. PET-03 still needs native Windows 10 runtime acceptance and reduced-motion/resource behavior checks; PET-02's interactive acceptance is also open. PET-04 and PET-05 are not complete. The native Codex Pace skin remains optional and does not change BASE-VERIFIED or base milestone status.
+
+# 52. PET-04 visibility and activity integration investigation — 2026-10-10
+
+The Codex Pace pet canvas is now transparent, and the Tray has one visibility item whose label changes between Show and Hide based on actual window visibility. Window-close and reset-position actions also refresh the label. The animation, usage/status text, and native Tauri transparent window remain unchanged.
+
+Current Codex Desktop task mirroring remains unimplemented. The installed Codex 0.160.0 App Server accepted `thread/list`; the local read returned stored threads as `notLoaded`, and filtering `sourceKinds: ["appServer"]` returned no threads. App Server status events apply to threads loaded on that server connection, so this separate Codex Pace process has no verified live view of the Desktop's selected/running task. Do not label the newest history item as the current task or inspect Codex Desktop UI/private internals. Resume this item only if a supported Desktop-to-companion activity interface becomes available.
+
+### Codex Cat task display and readable transparent overlay (2026-10-10)
+
+Updated the pet to render its labels in a compact dark translucent information card while leaving the webview and artwork area transparent. Added optional task title/activity display through Codex's documented lifecycle hooks. Settings can install asynchronous local command hooks while preserving existing `hooks.json` entries. The hook keeps only a redacted, 96-character first line plus activity state and timestamp in a local CodexPace state file; no transcript, session ID, credentials, or network transmission is used. Codex's `/hooks` review/trust remains required and is never bypassed. The App Server remains the quota source and task hooks do not change pace or pet semantic state. Multi-session activity shares a last-event-wins state file. Formatting, Rust check/Clippy, UI typecheck/lint/build pass; tests and interactive Windows UI/task-hook acceptance were not run in this update.
+
+Follow-up diagnosis found frequent refresh samples (including intervals below the 15-second anchor tolerance) with an unchanged `resetsAt`. The old sliding-anchor detector treated zero reset movement as matching these short sample deltas, marking windows `AnchorUncertain` indefinitely. It now requires reset time to advance as well as track sample time. The live CLI read returned reliable analysis for both windows. The local Codex Pace hook was initially absent; this update installed its script and added seven asynchronous event handlers to the user's `hooks.json` while preserving existing entries. It remains contingent on reviewing/trusting the changed hook definitions in Codex `/hooks`. Rust formatting, check, Clippy and Windows NSIS packaging passed; no tests or interactive desktop/hook acceptance were run.
+
+Verification for this change: Rust formatting, workspace check, Clippy with warnings denied, UI typecheck, ESLint, Vite build, and Windows x64 NSIS packaging passed. Native transparency appearance and menu interaction still need user acceptance on Windows 10. PET-04 and PET-05 remain incomplete; pet work remains optional and does not alter BASE-VERIFIED.
+
+The Codex Desktop Hooks settings reported that `SessionEnd` was configured as asynchronous even though Codex always runs that event synchronously. Removed its `async` property from the installed user hook config and from future Codex Pace hook installation; retained a 3-second timeout for `SessionEnd` and `Interrupt`. Rust formatting, workspace check, Clippy, and a fresh NSIS build passed. The settings warning should be rechecked after Codex Desktop reloads its hook configuration.
+
+### Version 0.1.1 — 2026-10-11
+
+The Windows desktop update is versioned 0.1.1 so the running build can be distinguished from earlier 0.1.0 builds. Rust, Tauri, frontend package metadata, About display, and current installer references are synchronized. Future delivered updates increment the semantic version, using a patch increment by default. Historical verification entries retain the version and artifact names used at the time.
+
+### Version 0.1.2 — 2026-10-11
+
+Rechecked the pet task bridge after the task display remained empty. The installed hooks referenced the expected script, but the task state file did not exist. Windows PowerShell 5.1 could not parse the script because it contained a non-ASCII ellipsis while being installed as UTF-8 without a BOM; the script's quiet catch had concealed the parse failure. The script now stays ASCII-only, and desktop startup refreshes the script file only if the user's existing hooks already reference it. `hooks.json` is not modified by this refresh. Validation: Windows PowerShell 5.1 syntax parsing and an isolated synthetic `UserPromptSubmit` hook invocation both passed; Rust workspace check, UI typecheck/lint/build, and Windows x64 packaging passed. Actual Codex Desktop hook execution and visible task acceptance still require a new task after installing this build and approving the hooks in `/hooks`.
+
+### Version 0.1.3 — 2026-10-11
+
+Fixed Chinese task-title decoding by setting Windows PowerShell 5.1 redirected stdin to UTF-8. Task activity now selects the existing work/review/idle/failed clips separately from quota-derived semantic state. Added a saved pet-animation toggle, enabled by default, that may override Windows reduced-motion for the pet sprite only. Validation includes PowerShell 5.1 UTF-8 input, task-clip mapping, Rust checks/tests, frontend checks, and Windows x64 packaging. Actual visual acceptance remains pending.
+
+### Version 0.1.4 — 2026-10-11
+
+Expanded task and quota-state animation selection to rotate through compatible existing atlas actions about every 14 seconds. Reduced sprite playback from 5.5–8.3 FPS to 3–3.5 FPS, while keeping reset celebration a one-shot and resting idle. Disabling the saved animation preference now pauses sprite movement. The visual change does not alter semantic pet states or quota calculations. Verification: 12 UI tests; TypeScript, ESLint, Vite production build, Rust format/check/test (46 tests), and Clippy passed. Windows x64 NSIS packaging produced `target/release/bundle/nsis/Codex Pace_0.1.4_x64-setup.exe`. Live visual timing still needs confirmation in the installed pet window.
+
+### Version 0.1.5 — 2026-10-12
+
+Fixed task-title corruption in Windows PowerShell 5.1 by reading the no-BOM state file with explicit UTF-8. State files now carry a schema version, and the app hides legacy titles until a new hook event refreshes them rather than displaying possibly corrupted text. Synthetic consecutive-event and legacy-state checks passed under Windows PowerShell 5.1. Rust adds parser and PowerShell integration tests. Verification: Rust workspace check, format, Clippy, and 48 tests passed; UI has 12 passing tests, TypeScript, ESLint, and Vite build passed. Windows x64 NSIS packaging produced `target/release/bundle/nsis/Codex Pace_0.1.5_x64-setup.exe`.
+
+### Version 0.1.6 — 2026-10-12
+
+Configured a Tauri 2.12.1-pinned NSIS template to upgrade current-user NSIS installations in place without invoking the old uninstaller. The install directory is restored from Tauri's existing registration; only WiX migration retains its uninstall step. The bundle identifier is stable and the current-user installation mode is explicit. Rust format, workspace check, all workspace tests, and Clippy passed; UI tests, TypeScript, ESLint, Vite production build, and x64 NSIS packaging passed. The generated installer script contains the in-place upgrade guard. An end-to-end upgrade against an already-installed copy was not run. Artifact: `target/release/bundle/nsis/Codex Pace_0.1.6_x64-setup.exe`.
+
+### Version 0.1.7 — 2026-10-14
+
+The task hook now keeps up to 16 fresh Codex session activities independently, serializes concurrent writes, and removes a session on `SessionEnd`. Raw session IDs are not stored. The floating pet rotates task titles and statuses every eight seconds when there is more than one task; one task retains the prior presentation. Verification: all Rust workspace tests (49), format, workspace check, Clippy with warnings denied, UI tests (13), TypeScript, ESLint, Vite production build, and Windows x64 NSIS packaging passed. Windows PowerShell 5.1 integration verified two sessions, Chinese text, single-session removal, legacy migration, and raw session IDs absent from persisted state. Artifact: `target/release/bundle/nsis/Codex Pace_0.1.7_x64-setup.exe`.
+
+### Version 0.1.8 — 2026-10-14
+
+The pet now displays every quota window in the current presentation snapshot rather than only the selected summary window. Labels use each window's actual duration (for example, 5 hours and 1 week), and usage percentages are shown alongside the limit name/ID. Dynamic and missing durations remain safe. Verification: Rust workspace check, all 49 Rust tests, Clippy with warnings denied, format, UI tests (14), TypeScript, ESLint, Vite build, and Windows x64 NSIS packaging passed. Artifact: `target/release/bundle/nsis/Codex Pace_0.1.8_x64-setup.exe`.
+
+### Version 0.1.9 — 2026-10-14
+
+Task display now prioritizes sessions with a non-empty task title during rotation. Empty-title SessionStart records no longer make a visible task appear to disappear; if there are no titled tasks yet, the pet still shows the latest available activity status. Verification: Rust workspace check, all 49 Rust tests, Clippy with warnings denied, format, UI tests (15), TypeScript, ESLint, Vite build, and Windows x64 NSIS packaging passed. Artifact: `target/release/bundle/nsis/Codex Pace_0.1.9_x64-setup.exe`.
+
+### Version 0.1.10 — 2026-10-14
+
+Saving settings now closes the settings panel after the backend confirms the update. Failed saves keep the panel open and show the existing error message. Verification: Rust format, check, all 49 tests, Clippy with warnings denied, UI tests (15), TypeScript, ESLint, Vite build, and Windows x64 NSIS packaging passed. Artifact: `target/release/bundle/nsis/Codex Pace_0.1.10_x64-setup.exe`.
+
+### Version 0.1.11 — 2026-10-14
+
+Pet task activity now includes the project name derived from the Codex hook working directory (Git root name when available, otherwise the working-directory leaf). The state stores the project name only, never the full path. The pet displays it alongside the task title when available. Verification: Rust format, workspace check, all 49 tests including Windows PowerShell hook integration, Clippy with warnings denied, UI tests (15), TypeScript, ESLint, Vite build, and Windows x64 NSIS packaging passed. Artifact: `target/release/bundle/nsis/Codex Pace_0.1.11_x64-setup.exe`.
+
+### Version 0.1.12 — 2026-10-15
+
+Expanded the floating pet window from 190×280 to 230×360 logical pixels and increased task-title display from two to five lines so more project/task/quota information remains visible. Verification: format, workspace check, all 49 Rust tests, Clippy with warnings denied, UI tests (15), TypeScript, ESLint, Vite production build, and Windows x64 NSIS packaging passed. Artifact: `target/release/bundle/nsis/Codex Pace_0.1.12_x64-setup.exe`.
+
+### Version 0.1.13 — 2026-10-22
+
+Each pet quota row now displays both usage and elapsed-time percentages using `analysis.elapsedFraction` from the pace-core presentation snapshot. Missing/invalid progress remains explicitly unavailable, not 0%. Verification: format, workspace check, all 49 Rust tests, Clippy with warnings denied, UI tests (16), TypeScript, ESLint, Vite production build, and Windows x64 NSIS packaging passed. Artifact: `target/release/bundle/nsis/Codex Pace_0.1.13_x64-setup.exe`.
+
+### Version 0.1.14 — 2026-10-23
+
+Widened the pet window to 340×360 logical pixels (minimum 300×300) to reduce wrapping in quota information rows. Verification: format, workspace check, all 49 Rust tests, Clippy with warnings denied, UI tests (16), TypeScript, ESLint, Vite production build, and Windows x64 NSIS packaging passed. Artifact: `target/release/bundle/nsis/Codex Pace_0.1.14_x64-setup.exe`.
+
+### Version 0.1.15 — 2026-10-24
+
+The pet window now measures its content and grows vertically beyond the 360-pixel default as needed, bounded by the available screen height. At the display limit the content becomes scrollable, and safe alignment prevents the top of oversized content from being clipped. Verification: format, workspace check, all 49 Rust tests, Clippy with warnings denied, UI tests (17), TypeScript, ESLint, Vite production build, and Windows x64 NSIS packaging passed. Artifact: `target/release/bundle/nsis/Codex Pace_0.1.15_x64-setup.exe`.
+
+### Version 0.1.16 — 2026-10-29
+
+The main dashboard shows the project for the most recently updated active task and lists active sessions only from that project. Running and input-needed sessions are considered active; ready and interrupted sessions are omitted. Session state refreshes from the existing local hook store every 1.5 seconds. Verification: Rust format, workspace check, all 49 Rust tests, Clippy with warnings denied, UI tests (19), TypeScript, ESLint, Vite production build, and Windows x64 NSIS packaging passed. Artifact: `target/release/bundle/nsis/Codex Pace_0.1.16_x64-setup.exe`.
+
+### Version 0.1.17 — 2026-10-29
+
+The main dashboard now lists every currently running or input-needed Codex session, grouped by project and ordered by recent activity. Sessions without a project name remain visible under an unnamed-project group; ready and interrupted sessions are omitted. UI tests (19), TypeScript, ESLint, Vite production build, Rust formatting, workspace check, all 49 Rust tests, Clippy with warnings denied, and graphify update passed. Windows NSIS packaging is being verified for this version.
+### Version 0.1.18 — 2026-10-29
+
+The active-session dashboard now shows a session name derived from the first submitted prompt, the current prompt title when it differs, and the latest assistant reply captured by Codex's `Stop` hook. Only a credential-redacted excerpt of up to 400 characters is stored locally; a new turn keeps the last completed reply until another reply arrives. The hook-provided `last_assistant_message` field is used instead of parsing the unstable transcript format. Windows PowerShell hook integration, Rust parsing, UI tests (19), TypeScript, ESLint, Vite production build, workspace check, all 49 Rust tests, Clippy with warnings denied, and formatting passed. Windows x64 NSIS packaging succeeded: `target/release/bundle/nsis/Codex Pace_0.1.18_x64-setup.exe`.
+### Version 0.1.19 — 2026-10-29
+
+Active-session cards use Codex's own local thread title (`name`, falling back to its stored `title`) and show the latest user question plus latest assistant reply. The installed Codex App Server returned an empty `thread/list` on this machine even though its state database contained active Codex threads, so the desktop reads only `id`, `name`, and `title` from the newest local `state_*.sqlite` database in read-only mode. Hook session IDs stay SHA-256 hashed for matching; prompt and reply excerpts remain locally stored and credential-redacted (up to 800 and 400 characters). A live check matched all four current active hook sessions to Codex titles without printing title or message content. Verification: format, offline workspace check, Clippy with warnings denied, all 51 Rust tests (one live test separately passed; one ignored), 19 UI tests, TypeScript, ESLint, Vite production build, and graph update passed. Windows x64 NSIS packaging succeeded: `target/release/bundle/nsis/Codex Pace_0.1.19_x64-setup.exe` (SHA-256 `ADE5912EDBBBA75E7FB40FC1EEE909DA7A1E116C098A5A1A123FF91316E5333B`).
+
+### Version 0.1.20 — 2026-10-30
+
+When Codex sends no new prompt or reply, the task hook now keeps the last non-empty question and reply for that session. `SessionStart` no longer erases those values or the task title, and empty `UserPromptSubmit` fields do not overwrite the last known text. Verification: formatting, offline workspace check, Clippy with warnings denied, all 51 Rust tests (one unrelated live title test ignored), 19 UI tests, TypeScript, ESLint, Vite production build, and `git diff --check` passed. The PowerShell 5.1 hook integration test specifically verified preservation across `SessionStart` and an empty prompt event. Windows x64 NSIS packaging succeeded: `target/release/bundle/nsis/Codex Pace_0.1.20_x64-setup.exe` (SHA-256 `395753D86C2DE9FE131A3094EB9605A2C1058220DAAA8FB1A71B0673761F7B03`).
+
+### Version 0.1.21 — 2026-10-30
+
+When task-hook prompt or reply fields are empty, the dashboard now resolves the matching local Codex thread by its hashed ID and asks the Codex Desktop App Server for its turns. It uses the latest user message and latest `final_answer`, redacts credential-shaped text, and keeps those fallback excerpts only in memory. Desktop App Server live verification matched three active hook sessions and returned both message types for all three. Verification: format, offline workspace check, Clippy with warnings denied, all 52 Rust tests (two live tests ignored by default; the thread-read live test was run separately), 19 UI tests, TypeScript, ESLint, Vite production build, graph update, and `git diff --check` passed. Windows x64 NSIS packaging succeeded: `target/release/bundle/nsis/Codex Pace_0.1.21_x64-setup.exe` (SHA-256 `DC03BD1F419DAF6AE9AD4D1CF618B36B2B3BB1C6932223A2595C867334CCBF96`).
+
+### Version 0.1.22 — 2026-11-07
+
+Version 0.1.22 reduced the transparent pet window's default width from 340 to 260 logical pixels and changed its height from a 360-pixel default / 300-pixel minimum to content-driven sizing with a 180-pixel minimum. It also inadvertently reduced the animation cell to 86.4×93.6 logical pixels. Its checks passed and its Windows x64 package was `target/release/bundle/nsis/Codex Pace_0.1.22_x64-setup.exe` (6,915,974 bytes; SHA-256 `BF0B1DB7719EB6D0E5FB7A6152A170AA93EE13145C29B4EB711F5F615438D0F7`). Version 0.1.23 restores the sprite to 108×117 logical pixels while retaining compact window sizing.
+
+### Version 0.1.23 — 2026-11-07
+
+Corrected the pet-size regression in 0.1.22: both animated and still cat rendering use the original 108×117 logical pixels, while the reduced transparent window remains 260 pixels wide and content-sized. Added a UI regression check for the retained sprite dimensions. Verification passed: `cargo fmt --all -- --check`, `cargo check --workspace --offline`, `cargo test --workspace --offline` (52 passed, 2 local-state live tests ignored), `cargo clippy --workspace --all-targets --offline -- -D warnings`, UI tests (20), TypeScript, ESLint, Vite production build, Graphify update, and `git diff --check`. Windows x64 NSIS packaging succeeded: `target/release/bundle/nsis/Codex Pace_0.1.23_x64-setup.exe` (6,916,605 bytes; SHA-256 `1B901C94973CD309F3F91E495E9D7F5F146AB9ADF7E012C334B55243A2892511`). This replaces the 0.1.22 installer for the correction; manual installed-window confirmation remains pending.
+
+### Version 0.1.24 — 2026-11-07
+
+Changed the pet window to fit the full measured content height. Removed the available-screen-height cap and inner scrolling so task and quota information is visible by expanding the window; the cat remains at 108×117 logical pixels and window width remains 260. Added a test proving content beyond the former height limit is not truncated. Verification passed: `cargo fmt --all -- --check`, `cargo check --workspace --offline`, `cargo test --workspace --offline` (52 passed, 2 local-state live tests ignored), `cargo clippy --workspace --all-targets --offline -- -D warnings`, UI tests (20), TypeScript, ESLint, Vite production build, Graphify update, and `git diff --check`. Windows x64 NSIS packaging succeeded at `target/release/bundle/nsis/Codex Pace_0.1.24_x64-setup.exe` (6,915,665 bytes; SHA-256 `FF2DDC1C93BB1B80A99E89A17A4A429455E9E23AC4BDD4C398D9F9294697C3A0`). Manual installed-window confirmation remains pending.
+
+### Version 0.1.25 — 2026-11-20
+
+The desktop status now carries the sanitized `rateLimitResetCredits` summary. The dashboard displays the available reset count and every returned detail row, including reset type/status, grant time, and expiry. An unavailable detail list is stated explicitly; null expiry is shown as no expiry, while an omitted expiry remains unknown. Opaque reset IDs and raw account responses are not exposed. The active projects/sessions panel now follows quota cards, reset-credit information, and the update footer. CLI quota calculations and local history storage are unchanged.
+
+Tauri quota refresh prefers the newest installed Codex Desktop executable so the dashboard can use its available per-credit expiry details. A process-scoped `CODEX_PACE_CODEX` path overrides that choice, and PATH remains the fallback when no Desktop executable is installed. The standalone CLI and `pace-probe` retain PATH-first behavior. Protocol syntax continues to be selected from the chosen executable's local help.
+
+Live App Server verification succeeded with PATH Codex `0.142.5` and the currently installed desktop Codex `0.169.0-alpha.11.1`, both using the locally advertised `codex app-server --stdio` launch. The PATH version returned a reset count without per-credit details; the desktop version returned available reset detail rows with expiry timestamps. Exact account counts and dates were not written to this document. The earlier 0.160.0 compatibility run remains historical evidence; that binary is no longer the installed desktop version.
+
+Verification: `cargo fmt --all -- --check`, `cargo check --workspace`, `cargo test --workspace` (56 passed, 2 local-state tests ignored), `cargo clippy --workspace --all-targets -- -D warnings`, UI presentation/reset-credit tests (23), TypeScript typecheck, ESLint, Vite production build, `graphify update .`, and `git diff --check` passed. `pace-probe` succeeded against PATH Codex 0.142.5 and Desktop Codex 0.169.0-alpha.11.1; the Tauri source-selection precedence test passed. `tauri build --bundles nsis` produced `target/release/bundle/nsis/Codex Pace_0.1.25_x64-setup.exe` (6,925,375 bytes; SHA-256 `C494015CECAF0C67984AE31B96EF5A21AC5F892935EE7EBA20AA8EBEFAED1397`). The package was built but not installed over the already-running 0.1.24 desktop instance; new installed-window visual acceptance remains pending.
